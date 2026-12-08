@@ -1,0 +1,889 @@
+<title>Proofline Architecture</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one 1180px reading column; each diagram sits on its own grid canvas that scrolls sideways on phones.
+   Palette follows the Archify "classic" preset: semantic hues per component kind, dark-first. */
+:root {
+  --bg: #020617; --panel: #0b1222; --grid: #1e293b; --rule: #1e293b;
+  --text: #ffffff; --text-muted: #94a3b8; --text-dim: #64748b;
+  --arrow: #64748b; --arrow-emphasis: #34d399; --mask: #0f172a; --lane: rgba(148, 163, 184, 0.04);
+  --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee;
+  --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399;
+  --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa;
+  --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --region-fill: rgba(251, 191, 36, 0.04);
+  --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185;
+  --messagebus-fill: rgba(251, 146, 60, 0.18); --messagebus-stroke: #fb923c;
+  --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --bg: #f8fafc; --panel: #ffffff; --grid: #e2e8f0; --rule: #e2e8f0;
+    --text: #0f172a; --text-muted: #64748b; --text-dim: #94a3b8;
+    --arrow: #94a3b8; --arrow-emphasis: #059669; --mask: #ffffff; --lane: rgba(100, 116, 139, 0.05);
+    --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2;
+    --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669;
+    --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed;
+    --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --region-fill: rgba(251, 191, 36, 0.05);
+    --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48;
+    --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c;
+    --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b;
+    color-scheme: light;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #f8fafc; --panel: #ffffff; --grid: #e2e8f0; --rule: #e2e8f0;
+  --text: #0f172a; --text-muted: #64748b; --text-dim: #94a3b8;
+  --arrow: #94a3b8; --arrow-emphasis: #059669; --mask: #ffffff; --lane: rgba(100, 116, 139, 0.05);
+  --frontend-fill: rgba(34, 211, 238, 0.15); --frontend-stroke: #0891b2;
+  --backend-fill: rgba(52, 211, 153, 0.18); --backend-stroke: #059669;
+  --database-fill: rgba(167, 139, 250, 0.2); --database-stroke: #7c3aed;
+  --cloud-fill: rgba(251, 191, 36, 0.18); --cloud-stroke: #d97706; --region-fill: rgba(251, 191, 36, 0.05);
+  --security-fill: rgba(251, 113, 133, 0.15); --security-stroke: #e11d48;
+  --messagebus-fill: rgba(251, 146, 60, 0.15); --messagebus-stroke: #ea580c;
+  --external-fill: rgba(148, 163, 184, 0.18); --external-stroke: #64748b;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #020617; --panel: #0b1222; --grid: #1e293b; --rule: #1e293b;
+  --text: #ffffff; --text-muted: #94a3b8; --text-dim: #64748b;
+  --arrow: #64748b; --arrow-emphasis: #34d399; --mask: #0f172a; --lane: rgba(148, 163, 184, 0.04);
+  --frontend-fill: rgba(8, 51, 68, 0.4); --frontend-stroke: #22d3ee;
+  --backend-fill: rgba(6, 78, 59, 0.4); --backend-stroke: #34d399;
+  --database-fill: rgba(76, 29, 149, 0.4); --database-stroke: #a78bfa;
+  --cloud-fill: rgba(120, 53, 15, 0.3); --cloud-stroke: #fbbf24; --region-fill: rgba(251, 191, 36, 0.04);
+  --security-fill: rgba(136, 19, 55, 0.4); --security-stroke: #fb7185;
+  --messagebus-fill: rgba(251, 146, 60, 0.18); --messagebus-stroke: #fb923c;
+  --external-fill: rgba(30, 41, 59, 0.5); --external-stroke: #94a3b8;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { background: var(--bg); color: var(--text); }
+body { font: 15px/1.6 var(--sans); }
+.page { max-width: 1240px; margin: 0 auto; padding-block: 40px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.top { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex-wrap: wrap; margin-bottom: 40px; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--backend-stroke); margin: 0 0 14px; }
+h1 { font: 700 34px/1.15 var(--mono); letter-spacing: -.02em; margin: 0 0 12px; text-wrap: balance; }
+h2 { font: 600 20px/1.3 var(--mono); margin: 0 0 8px; text-wrap: balance; }
+h2 .n { color: var(--text-dim); margin-right: 10px; }
+.lede { max-width: 66ch; color: var(--text-muted); margin: 0; font-size: 16px; }
+.lede strong { color: var(--text); font-weight: 600; }
+section { margin-top: 56px; }
+section > p { max-width: 72ch; color: var(--text-muted); margin: 0 0 16px; }
+.toggle { font: 500 12px/1 var(--mono); color: var(--text); background: var(--panel); border: 1px solid var(--rule);
+  border-radius: 6px; padding: 9px 12px; cursor: pointer; display: inline-flex; gap: 8px; align-items: center; }
+.toggle:hover { border-color: var(--text-dim); }
+.toggle:focus-visible, .nd:focus-visible { outline: 2px solid var(--frontend-stroke); outline-offset: 2px; }
+
+.canvas { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; overflow-x: auto; }
+.canvas svg { display: block; width: 100%; min-width: 980px; height: auto; font-family: var(--mono); }
+.hint { font: 12px/1.4 var(--mono); color: var(--text-dim); margin: 10px 2px 0; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.hint button { font: inherit; color: var(--frontend-stroke); background: none; border: 0; padding: 0; cursor: pointer; }
+
+/* SVG semantic classes */
+.c-grid { stroke: var(--grid); fill: none; }
+.c-mask { fill: var(--mask); stroke: none; }
+.c-region { fill: var(--region-fill); stroke: var(--cloud-stroke); stroke-dasharray: 8 4; }
+.c-lane { fill: var(--lane); }
+.c-laneline { stroke: var(--rule); }
+.c-frontend { fill: var(--frontend-fill); stroke: var(--frontend-stroke); }
+.c-backend { fill: var(--backend-fill); stroke: var(--backend-stroke); }
+.c-database { fill: var(--database-fill); stroke: var(--database-stroke); }
+.c-cloud { fill: var(--cloud-fill); stroke: var(--cloud-stroke); }
+.c-security { fill: var(--security-fill); stroke: var(--security-stroke); }
+.c-messagebus { fill: var(--messagebus-fill); stroke: var(--messagebus-stroke); }
+.c-external { fill: var(--external-fill); stroke: var(--external-stroke); }
+.s-frontend { color: var(--frontend-stroke); } .s-backend { color: var(--backend-stroke); }
+.s-database { color: var(--database-stroke); } .s-cloud { color: var(--cloud-stroke); }
+.s-security { color: var(--security-stroke); } .s-messagebus { color: var(--messagebus-stroke); }
+.s-external { color: var(--external-stroke); }
+.sigil { fill: none; stroke: currentColor; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.a-default { stroke: var(--arrow); fill: none; }
+.a-emphasis { stroke: var(--arrow-emphasis); fill: none; }
+.a-security { stroke: var(--security-stroke); fill: none; stroke-dasharray: 5 5; }
+.a-dashed { stroke: var(--database-stroke); fill: none; stroke-dasharray: 4 4; }
+.m-default { fill: var(--arrow); } .m-emphasis { fill: var(--arrow-emphasis); }
+.m-security { fill: var(--security-stroke); } .m-dashed { fill: var(--database-stroke); }
+.t-primary { fill: var(--text); } .t-muted { fill: var(--text-muted); } .t-dim { fill: var(--text-dim); }
+.t-cloud { fill: var(--cloud-stroke); } .t-edge { fill: var(--text-muted); }
+.nd { cursor: pointer; }
+.nd, .edge, .elabel, .rg { transition: opacity .18s ease; }
+svg.focusing .nd:not(.on), svg.focusing .edge:not(.on), svg.focusing .elabel:not(.on) { opacity: .16; }
+svg.focusing .rg { opacity: .45; }
+@media (prefers-reduced-motion: reduce) { .nd, .edge, .elabel, .rg { transition: none; } }
+
+/* tables and lists */
+.tablewrap { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; min-width: 720px; }
+th { text-align: left; font: 500 11px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--text-dim); padding: 12px 16px; border-bottom: 1px solid var(--rule); }
+td { padding: 12px 16px; border-bottom: 1px solid var(--rule); vertical-align: top; color: var(--text-muted); }
+tr:last-child td { border-bottom: 0; }
+td code, p code, li code { font: 13px var(--mono); color: var(--text); }
+.chip { display: inline-block; font: 500 11px/1 var(--mono); padding: 5px 8px; border-radius: 4px; white-space: nowrap; }
+.chip.freeze { color: var(--security-stroke); background: var(--security-fill); }
+.chip.open { color: var(--backend-stroke); background: var(--backend-fill); }
+.subhead { font: 600 15px/1.3 var(--mono); color: var(--text); margin: 28px 0 8px; }
+table.bank td:first-child, table.bank td:nth-child(4), table.bank td:nth-child(5) { white-space: nowrap; }
+table.bank td b { color: var(--text); font-weight: 600; }
+.rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.rules li { background: var(--panel); border: 1px solid var(--rule); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.rules b { display: block; font: 600 13px/1.4 var(--mono); color: var(--text); margin-bottom: 6px; }
+.rules span { color: var(--text-muted); font-size: 14px; }
+.rules .k { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 8px; vertical-align: 1px; }
+footer { margin-top: 56px; font: 12px/1.5 var(--mono); color: var(--text-dim); }
+@media (max-width: 640px) { h1 { font-size: 26px; } .page { padding-block: 24px 48px; } }
+</style>
+
+<div class="page">
+  <header class="top">
+    <div>
+      <p class="eyebrow">Proofline 1.7 · architecture</p>
+      <h1>Proofline</h1>
+      <p class="lede"><strong>Every change ships with its proof.</strong> Proofline is the FDE software factory. One requirement in, a tested pull request out. Claude does the work in <strong>role agents</strong>, Python scripts <strong>decide when work may move on</strong>, and you decide twice: when you approve the mockup and when you open the pull request. Work is cut into one-file tasks that must turn named tests green, tests must prove something before they count, built screens are scored against the approved mockup, and every pull request carries an evidence pack. When something goes wrong, the factory fixes it, drafts a lesson, and adds it only after you approve. Every approval reaches you as Claude Code's own permission prompt, so a model cannot approve on your behalf.</p>
+    </div>
+    <button class="toggle" id="theme-toggle" type="button" aria-label="Switch colour theme">◐ <span id="theme-label">Light</span></button>
+  </header>
+
+  <section aria-labelledby="h-arch">
+    <h2 id="h-arch"><span class="n">01</span>Shared factory architecture</h2>
+    <p>Everything runs inside one Claude Code session on your machine. Agents reach files, shells and the outside world only through tool calls, and the guard checks every call first. Run state lives in the repo, so each run leaves a committed trail.</p>
+    <div class="canvas"><svg id="d-arch" viewBox="0 0 1260 712" role="group" aria-labelledby="d-arch-title"><title id="d-arch-title">Factory architecture: inputs, the Claude Code session, deterministic scripts, repo state and outside systems</title></svg></div>
+    <p class="hint"><span>Click a component to trace what it talks to. Esc or click the background to clear.</span><button type="button" data-clear="d-arch">Clear focus</button></p>
+  </section>
+
+  <section aria-labelledby="h-flow">
+    <h2 id="h-flow"><span class="n">02</span>From requirement to pull request</h2>
+    <p>Each stage moves on only when <code>factory.py</code> accepts its evidence. It starts by clarifying: every question gets an id and every answer your name. A failed verify goes back to the build at most three times before a person is asked. The bottom lane runs alongside every stage: each mistake is logged, fixed, and turned into a lesson only with your approval.</p>
+    <div class="canvas"><svg id="d-flow" viewBox="0 0 1400 712" role="group" aria-labelledby="d-flow-title"><title id="d-flow-title">Pipeline swimlanes: you, orchestrator, role agents, gate checks, repo files and the learning loop across ten stages, starting with clarify</title></svg></div>
+    <p class="hint"><span>Lanes show who acts. A diamond is a decision only you can make.</span><button type="button" data-clear="d-flow">Clear focus</button></p>
+  </section>
+
+  <section aria-labelledby="h-req">
+    <h2 id="h-req"><span class="n">03</span>From requirement to approved mockup</h2>
+    <p>Taken from SpecClaw's clarify, propose and prototype stages and adapted to new requirements. Every question gets a permanent id, every answer has your name on it, and a script decides when the work can move on. A guess never turns into a requirement without anyone noticing.</p>
+    <ul class="rules">
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>1 · Standard questions</b><span>The intake-analyst checks a fixed bank of 15 questions against the requirement: roles, sign-in, where it lives, data, other systems, personal data, tenancy, notifications, scale, devices, look, stack, reports, dates and money, first release. <code>SQ-002</code> means sign-in in every project. The question text, options and default come from the bank file, not from the model. A draft that skips one is refused.</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>2 · This requirement's own questions</b><span>Each extracted question becomes <code>CQ-n</code>, with a type, a blocking flag, options and a proposed default with its reason. Unknowns stay questions; they are never written down as facts.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>3 · You answer, by name</b><span><code>clarify answer SQ-001="…" --by you</code> is a human gate, so it appears as a permission prompt. <code>set clarified</code> waits for every blocking answer. Project-wide answers (sign-in, tenancy, stack) carry into later runs and are not asked again.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>4 · A page for the client</b><span><code>options-pack.md</code> lists only the pending blocking questions, in plain words, with options and a recommendation, plus what is already decided and by whom. Publish it when the decision belongs to a client.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>5 · Ask, don't guess</b><span>The researcher, architect and designer raise a <code>PQ-n</code> instead of assuming, under seven named triggers. For example, T7: the mockup adds behaviour the ACs don't state. An open <code>PQ</code> blocks the mockup approval.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>6 · Proposal and brief</b><span>The proposal names every decided and every open question by id, and each screen has a permanent <code>SCR-n</code> id. <code>mockup/brief.md</code> links each screen to its anchor in the mockup and to its ACs. It also lists review points, each a statement a person can confirm by looking at the screen. Vague ones such as "layout is correct" are refused.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>7 · Approval covers what you saw</b><span>Each time the mockup is shown, the proposal, the page and each screen are fingerprinted, and a private snapshot of that version is kept. If anything changes before you approve, the approval is refused and the mockup has to be shown again. <code>approval.md</code> records who approved which version, with the version history (section 10).</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>8 · UI review after the build</b><span>The review points become <code>ui-review.md</code>. You sign each built screen against the approved mockup, or send it back with a note. <code>set done</code> waits until every screen is signed.</span></li>
+    </ul>
+    <h3 class="subhead" id="h-bank">The 15 standard questions</h3>
+    <p>Asked for every requirement, from the bank file <code>references/clarify-bank.md</code>. The ids never change. A question marked <em>once per project</em> is asked the first time only: after a named person answers it, later runs reuse that answer. A <em>blocking</em> question must be answered before research starts. The others go ahead with the default answer, and you can change it.</p>
+    <div class="tablewrap"><table class="bank">
+      <thead><tr><th>Id</th><th>Question</th><th>Default answer</th><th>Blocks</th><th>Asked</th></tr></thead>
+      <tbody>
+        <tr><td><code>SQ-001</code></td><td><b>Users and roles.</b> Who uses this, and which roles see or do different things?</td><td>None: always asked</td><td><span class="chip freeze">blocking</span></td><td>every run</td></tr>
+        <tr><td><code>SQ-002</code></td><td><b>Sign-in and access.</b> How do people sign in, and is anything open without signing in?</td><td>Reuse the app's existing sign-in; otherwise asked</td><td><span class="chip freeze">blocking</span></td><td>once per project</td></tr>
+        <tr><td><code>SQ-003</code></td><td><b>Where it lives.</b> Inside an existing app, as a new app, or on a public website?</td><td>The existing app, when the request names one</td><td><span class="chip freeze">blocking</span></td><td>every run</td></tr>
+        <tr><td><code>SQ-004</code></td><td><b>Data it starts with.</b> Does it start empty, import existing data, or read live data from another system?</td><td>Starts empty</td><td><span class="chip freeze">blocking</span></td><td>every run</td></tr>
+        <tr><td><code>SQ-005</code></td><td><b>Other systems.</b> Does it send to or receive from email, a CRM, payments, files or an API?</td><td>No other systems, unless the request names one</td><td><span class="chip freeze">blocking</span></td><td>every run</td></tr>
+        <tr><td><code>SQ-006</code></td><td><b>Personal or sensitive data.</b> Which fields, who may see them, and how long are they kept?</td><td>None: always asked</td><td><span class="chip freeze">blocking</span></td><td>every run</td></tr>
+        <tr><td><code>SQ-007</code></td><td><b>Whose data each user sees.</b> One organisation, or several whose data must stay apart?</td><td>One organisation, or kept apart if the project already separates them</td><td><span class="chip freeze">blocking</span></td><td>once per project</td></tr>
+        <tr><td><code>SQ-008</code></td><td><b>Notifications.</b> Should anyone be told when something is submitted, approved or overdue?</td><td>No notifications; a follow-up can add them</td><td><span class="chip open">can wait</span></td><td>every run</td></tr>
+        <tr><td><code>SQ-009</code></td><td><b>Volume and speed.</b> Roughly how many users and records, and how fast must it feel?</td><td>Not known yet: build small and measure</td><td><span class="chip open">can wait</span></td><td>once per project</td></tr>
+        <tr><td><code>SQ-010</code></td><td><b>Devices and accessibility.</b> Which devices and browsers, and what accessibility level?</td><td>Current desktop and mobile browsers, WCAG 2.2 AA</td><td><span class="chip open">can wait</span></td><td>once per project</td></tr>
+        <tr><td><code>SQ-011</code></td><td><b>Look and feel.</b> Follow the existing app, a brand guide, or a new direction?</td><td>Follow the existing app exactly; a new direction if there is none</td><td><span class="chip open">can wait</span></td><td>once per project</td></tr>
+        <tr><td><code>SQ-012</code></td><td><b>Technology stack.</b> Which language, framework and database?</td><td>The research recommendation, with versions</td><td><span class="chip freeze">blocking</span></td><td>once per project</td></tr>
+        <tr><td><code>SQ-013</code></td><td><b>Reports and exports.</b> Are reports, exports, printouts or PDF letters part of this?</td><td>None in this requirement</td><td><span class="chip open">can wait</span></td><td>every run</td></tr>
+        <tr><td><code>SQ-014</code></td><td><b>Languages, dates and money.</b> Which languages, date formats, time zones and currencies?</td><td>One language, local date format, time zone and currency</td><td><span class="chip open">can wait</span></td><td>once per project</td></tr>
+        <tr><td><code>SQ-015</code></td><td><b>First release.</b> What must the first release include, and is there a date?</td><td>Everything in the proposal, no fixed date</td><td><span class="chip open">can wait</span></td><td>every run</td></tr>
+      </tbody>
+    </table></div>
+    <h3 class="subhead">Question ids</h3>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Id</th><th>Where it comes from</th><th>Blocks</th></tr></thead>
+      <tbody>
+        <tr><td><code>SQ-n</code></td><td>Standard bank, same id in every project; text from the bank file</td><td>research, when marked blocking</td></tr>
+        <tr><td><code>CQ-n</code></td><td>Extracted from this requirement by the intake-analyst</td><td>research, when marked blocking</td></tr>
+        <tr><td><code>PQ-n</code></td><td>Raised by an agent instead of guessing (T1–T7)</td><td>always: the mockup approval</td></tr>
+        <tr><td><code>SCR-n</code></td><td>A screen in the proposal and the mockup brief, kept across versions</td><td>approval and UI sign-off per screen</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section aria-labelledby="h-learn">
+    <h2 id="h-learn"><span class="n">04</span>Learning cycle</h2>
+    <p>Every mistake is logged, fixed, and turned into one rule, but only you can make that rule active. Active lessons go into the prompt of every agent they apply to, and every hand-off is recorded. If the same mistake happens again, the written rule did not hold, so it is replaced by a check in code. A run cannot finish while a mistake has no lesson or a lesson waits for you. An outage or flaky test can be dismissed with a reason instead, and rejected lessons stay in the trail.</p>
+    <div class="canvas"><svg id="d-learn" viewBox="0 0 1260 396" role="group" aria-labelledby="d-learn-title"><title id="d-learn-title">Learning cycle: mistake, incident, self-fix, drafted lesson, your decision, active lesson, hand-off to agents, repeat check, scripted check</title></svg></div>
+    <p class="hint"><span>Top row: what happens after a mistake. Bottom row: what happens in every later run.</span><button type="button" data-clear="d-learn">Clear focus</button></p>
+  </section>
+
+  <section aria-labelledby="h-gate">
+    <h2 id="h-gate"><span class="n">05</span>Who approves</h2>
+    <p>Typing a name proves nothing, because any model can type one. So every human gate (answer or withdraw a question, approve the mockup, ask for mockup changes, accept a deviation or the built screen, reconfirm a stale approval, sign the UI review, finish or stop a run, approve or reject a lesson, dismiss a mistake, reopen frozen work) runs as a plain <code>factory.py</code> command. The guard turns it into Claude Code's permission prompt and records that it asked. <code>factory.py</code> passes the gate only if that prompt happened, for that gate and that name, once. Anything that goes around the prompt is refused, and a frozen file changed by any route stops the next gate because its hash no longer matches.</p>
+    <div class="canvas"><svg id="d-gate" viewBox="0 0 1260 424" role="group" aria-labelledby="d-gate-title"><title id="d-gate-title">Human gate: orchestrator command, guard asks you and records the prompt, factory.py checks the record; subagents, hidden commands, fake test results and edited frozen files are refused</title></svg></div>
+    <p class="hint"><span>Top: the only way a gate passes. Bottom: what is refused, and by which check.</span><button type="button" data-clear="d-gate">Clear focus</button></p>
+  </section>
+
+  <section aria-labelledby="h-where">
+    <h2 id="h-where"><span class="n">06</span>Where things live</h2>
+    <p>Work for one requirement lives in <code>specs/&lt;NNN-slug&gt;/</code>. Approved files are frozen by the guard; only a person can reopen them with <code>factory.py reopen</code>.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>File</th><th>Holds</th><th>Written by</th><th>Frozen</th></tr></thead>
+      <tbody>
+        <tr><td><code>clarifications.md</code>, <code>decisions.md</code>, <code>options-pack.md</code></td><td>Every question with its id, options and default; what was decided, by whom, when; the client decision page</td><td><code>factory.py clarify</code> only</td><td><span class="chip freeze">never by hand</span></td></tr>
+        <tr><td><code>research.md</code></td><td>Recommended stack and libraries with versions, API facts, sources</td><td>researcher</td><td><span class="chip freeze">at gate 1</span></td></tr>
+        <tr><td><code>proposal.md</code></td><td>FRs, Given/When/Then ACs, edge cases, data model, screens</td><td>architect</td><td><span class="chip freeze">at gate 1</span></td></tr>
+        <tr><td><code>mockup/index.html</code>, <code>brief.md</code></td><td>The one clickable mockup, updated in place and published to one link; its screens, review points, the answer to each change you asked for, and the inspector report</td><td>designer; <code>mockup stamp</code> writes the revision banner</td><td><span class="chip freeze">at gate 1</span></td></tr>
+        <tr><td><code>feedback.md</code></td><td>Every change you asked for (<code>FB-n</code>), per screen and version, with the designer's answer and when it closed</td><td><code>factory.py mockup</code> only</td><td><span class="chip freeze">never by hand</span></td></tr>
+        <tr><td><code>.factory/runs/&lt;id&gt;/mockup/v&lt;N&gt;/</code></td><td>A private snapshot of every version you were shown, fingerprinted per screen; the build and the UI check use the approved one</td><td><code>factory.py</code> only</td><td><span class="chip freeze">always</span></td></tr>
+        <tr><td><code>approval.md</code>, <code>ui-review.md</code></td><td>Each screen's status and who approved which version; your sign-off per built screen</td><td><code>factory.py</code> only</td><td><span class="chip freeze">never by hand</span></td></tr>
+        <tr><td><code>tasks.md</code>, <code>task-critique.md</code></td><td>Micro-tasks: one behaviour, 1 non-test file, 60 changed lines at most, with <code>Provides</code>/<code>Uses</code> contracts; the plan critic's findings</td><td>architect, task-critic; checkboxes by <code>factory.py</code></td><td><span class="chip freeze">tasks ready</span></td></tr>
+        <tr><td><code>packs/T&lt;n&gt;.md</code></td><td>Everything one developer needs for one task: its ACs, tests, file, contracts, lessons, earlier failed attempts</td><td><code>factory.py task start</code></td><td><span class="chip freeze">never by hand</span></td></tr>
+        <tr><td><code>mockup/tokens.json</code></td><td>Design tokens (W3C format): colours, spacing, type; the mockup and UI code may use only these</td><td>designer</td><td><span class="chip freeze">at gate 1</span></td></tr>
+        <tr><td><code>ui/</code>, <code>ui-review.html</code></td><td>Built screens against the mockup at 1440, 768 and 390: fidelity scores, inspector, screenshots; the side-by-side sign-off page</td><td><code>factory.py ui-check</code>, <code>ui-review page</code></td><td><span class="chip freeze">never by hand</span></td></tr>
+        <tr><td><code>user-test.md</code>, <code>ux-critique.md</code></td><td>Findings from a tester who uses the app and never sees the code; heuristic notes per screen</td><td>user-tester, ux-critic</td><td><span class="chip open">open</span></td></tr>
+        <tr><td><code>evidence.md</code>, <code>tracker.html</code>, <code>journal.jsonl</code></td><td>The evidence pack for the pull request; the Proofline Tracker page and its journal, rewritten after every change</td><td><code>factory.py</code> only</td><td><span class="chip freeze">never by hand</span></td></tr>
+        <tr><td><code>testplan.md</code> + red tests</td><td>Every test case with its AC, written before code</td><td>test-engineer</td><td><span class="chip freeze">tests red</span></td></tr>
+        <tr><td><code>verify-report.md</code>, <code>review-report.md</code></td><td>Verdict per AC; findings ranked P0 to P2</td><td>test-engineer, reviewer</td><td><span class="chip open">open</span></td></tr>
+        <tr><td><code>.factory/runs/&lt;id&gt;/</code></td><td>Run state, history, test results</td><td><code>factory.py</code> only</td><td><span class="chip freeze">always</span></td></tr>
+        <tr><td><code>.factory/decisions.json</code></td><td>Project-wide answers that later runs reuse</td><td><code>factory.py clarify</code> only</td><td><span class="chip freeze">always</span></td></tr>
+        <tr><td><code>.factory/ledger.jsonl</code></td><td>Tokens and cost per agent</td><td>ledger hook</td><td><span class="chip freeze">always</span></td></tr>
+        <tr><td><code>.factory/scorecard.md</code></td><td>Accuracy, test quality, UI scores and cost per AC for every run, with the trend</td><td><code>factory.py scorecard</code></td><td><span class="chip freeze">never by hand</span></td></tr>
+        <tr><td><code>.factory/incidents.jsonl</code></td><td>Every mistake: refused gate, failed task, rework, your change request</td><td><code>factory.py</code> only</td><td><span class="chip freeze">append-only</span></td></tr>
+        <tr><td><code>.factory/learnings.jsonl</code> + <code>LEARNINGS.md</code></td><td>Lessons for this project: cause, fix, rule, who approved, which runs used it</td><td><code>factory.py learn</code> only</td><td><span class="chip freeze">append-only</span></td></tr>
+        <tr><td><code>~/.claude/proofline/</code></td><td>Lessons that apply to every project</td><td><code>factory.py learn</code> only</td><td><span class="chip freeze">append-only</span></td></tr>
+        <tr><td><code>.factory/human-asks.jsonl</code></td><td>Each human gate the guard showed you: gate, name, time; used once</td><td>guard; <code>factory.py</code> marks it used</td><td><span class="chip freeze">append-only</span></td></tr>
+        <tr><td><code>run.json</code> <code>frozen_hashes</code></td><td>SHA-256 of every frozen file, taken when it froze</td><td><code>factory.py</code> only</td><td><span class="chip freeze">checked at every gate</span></td></tr>
+        <tr><td><code>.factory/config.json</code></td><td>Test commands, approver list, scope and orchestrator modes</td><td><code>factory.py init</code>, <code>tests-config</code></td><td><span class="chip open">via the script</span></td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section aria-labelledby="h-guard">
+    <h2 id="h-guard"><span class="n">07</span>Guardrails in code</h2>
+    <p>These hold however an agent is prompted, because a script checks them, not a model. Each one has a test, and each guard rule an eval case (272 tests, 153 eval cases, run in CI on Windows and Linux).</p>
+    <ul class="rules">
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>You approve, nobody else</b><span>Human gates ask you through Claude Code's prompt and are denied to subagents. <code>factory.py</code> refuses a gate the prompt never showed, a model's name, or a name off the approver list.</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>Decisions have names</b><span>Every answer, approval and UI sign-off is recorded against a person through the prompt. The rendered records cannot be edited by hand or by shell (guard R10), and an open question outranks an approval.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>Evidence from the script</b><span>Gates judge only tests the script ran itself. Hand-written test results are refused inside Claude Code.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>Effects, not just calls</b><span>Frozen files are hashed when they freeze. A change by any route, even one the guard cannot parse, stops the next gate or task.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>No lost updates</b><span>Parallel developers finishing at once keep every mark: one lock per store, optimistic run writes, retried replaces on Windows.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>Destructive commands</b><span>25 rules deny force pushes, <code>rm -rf</code> on roots, SQL drops, Azure deletes and piped installs.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>Leaving the machine</b><span>Push, pull request, deploy and package publish ask you first. The factory never merges.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>Secrets</b><span><code>.env</code>, keys and credential files are never read or written, by Read, Grep, a tool or a shell. <code>init --harden</code> adds Claude Code's own deny rules as a second layer.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>The guard stays on</b><span>Changes to Claude Code settings, <code>.mcp.json</code> or git hooks ask you. Inside a factory project, a guard error blocks writes. Elsewhere it warns and lets the call through.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Roles</b><span>The reviewer and test-engineer cannot edit application code; each agent writes only its own files.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>A real black box</b><span>The user-tester can read only <code>specs/</code>: Read, Grep and cat-style shell reads of the code are denied (guard R11), so it judges the app the way a person would.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>Scope</b><span>While a task builds, files outside its <code>Files:</code> list need your OK, even through shell redirects or <code>python -c</code> one-liners. At <code>task done</code>, git shows any file no task declared, as a warning for the reviewer.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>Frozen work</b><span>Approved proposal, mockup, tasks and red tests cannot be edited until you reopen them, in every open run, not just the current one.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>The orchestrator routes</b><span>While a full run is open, the main session asks before writing anything but specs, docs and markdown. Every task needs a test, except setup, config and docs tasks.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>Web text stays data</b><span>Injection patterns in research or the proposal stop that gate until you accept them, and the acceptance is recorded.</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>Every change you asked for gets an answer</b><span>The mockup is not shown again until each item is addressed (and its screen really changed) or declined with a reason. A screen nobody asked about that changed is named on the page.</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>Lessons need you</b><span>A model can only propose a lesson. It becomes active when you approve it, and only you can dismiss a mistake. Lessons reach each agent by themselves when it starts. Drafting refusals close themselves when the gate passes.</span></li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="h-new">
+    <h2 id="h-new"><span class="n">08</span>What 1.2 to 1.5 added</h2>
+    <p>Four releases, each checked by a script rather than a prompt: smaller tasks so each one is right the first time, tests that have to prove something, screens held to the approved mockup, and proof you can see.</p>
+    <ul class="rules">
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>1.2 · Micro-tasks</b><span>One behaviour, one non-test file, 60 changed lines at most, measured with git at <code>task done</code>. Tasks connect through <code>Provides</code>/<code>Uses</code> contracts, and a plan critic must clear the list.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>1.2 · Escalation ladder</b><span>A failed task is retried with its failure, then split or tried three ways in separate worktrees, then handed to you. Each done task is one commit on <code>factory/&lt;slug&gt;</code>; a later wave starts only after a checkpoint shows the app boots and earlier tests still pass.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>1.3 · Red for the right reason</b><span>A red test must fail on an assertion, not a compile error, missing import or broken fixture. Tests that change result across three runs are refused as flaky; tests with no assertion or with fixed sleeps are refused.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>1.3 · Tests that prove enough</b><span>Coverage of the changed lines, a mutation score, clean SARIF scans and a revert check (without the task's code its tests fail again). Rule ACs need a property test; endpoints need 401, 403 and other-tenant rows.</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>1.4 · Design system and states</b><span>Design tokens in W3C format; raw colours, spacing and fonts are refused in the mockup and in UI code. Every screen declares empty, loading and error states, each with a test, plus a keyboard test. Microcopy is linted.</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>1.4 · Built screens match the mockup</b><span>Each built screen is scored against the approved mockup at three widths (floor 0.8), axe finds no serious issue, Lighthouse stays in budget, and a black-box user-tester has no open P0 or P1. You sign on a side-by-side page; signing freezes the screenshot baselines.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>1.5 · Proof and progress</b><span>Every AC traces to its tasks, commits, tests, results and screenshots. <code>pr_ready</code> writes the evidence pack for the pull request, the Proofline Tracker is rewritten after every change and republished live, and the scorecard compares each run with the earlier ones.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>1.5 · Change requests and lints</b><span>After you reopen a proposal, only the done tasks whose ACs or edge cases changed are rebuilt, and kept work must stay green. A lesson broken twice can become a lint that every later task must pass.</span></li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="h-phases">
+    <h2 id="h-phases"><span class="n">09</span>Install anywhere, run any phase (1.6)</h2>
+    <p>Anyone invited to the private repo installs Proofline with two commands, and one more sets up a project. Each step of a run is also a command of its own. With a run open it moves that run one step, and refuses (naming the right command) when the run is somewhere else. With no run it works on existing code and writes drafts to <code>specs/adhoc-&lt;slug&gt;/</code>, which are never approved.</p>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Step</th><th>Command</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td>Install</td><td><code>/plugin marketplace add lakshitha-dev/proofline</code><br><code>/plugin install proofline@proofline</code></td><td>Collaborator access to the private repo, then the plugin with its hooks, agents and the bundled design-taste skill (MIT)</td></tr>
+        <tr><td>Set up</td><td><code>/proofline:setup</code></td><td><code>factory.py doctor</code> checks python, git and that the hooks ran, plus each optional tool with the phase that needs it and the exact fix; then names the approver and records the test command</td></tr>
+      </tbody>
+    </table></div>
+    <h3 class="subhead">One command per phase</h3>
+    <div class="tablewrap"><table class="bank">
+      <thead><tr><th>Command</th><th>On an open run</th><th>With no run</th></tr></thead>
+      <tbody>
+        <tr><td><code>/proofline:clarify</code></td><td>intake</td><td>numbered questions and decisions for any requirement</td></tr>
+        <tr><td><code>/proofline:research</code></td><td>clarified</td><td>cited research on any topic</td></tr>
+        <tr><td><code>/proofline:propose</code></td><td>researched, proposed</td><td>proposal and mockup for a brief, published as a draft</td></tr>
+        <tr><td><code>/proofline:plan</code></td><td>mock_approved</td><td>atomic tasks and a task critique, checked by script</td></tr>
+        <tr><td><code>/proofline:tests</code></td><td>tasks_ready</td><td>tests for existing code, linted and run</td></tr>
+        <tr><td><code>/proofline:build</code></td><td>tests_red, building</td><td>run only</td></tr>
+        <tr><td><code>/proofline:verify</code></td><td>building, verifying</td><td>tests and quality gates on the current branch</td></tr>
+        <tr><td><code>/proofline:review</code></td><td>verifying, review</td><td>two reviewer passes on any branch or PR</td></tr>
+        <tr><td><code>/proofline:ship</code></td><td>review, pr_ready</td><td>PR body and docs; asks before any push</td></tr>
+      </tbody>
+    </table></div>
+    <p><code>factory.py phase &lt;name&gt;</code> makes the call from one table and only reads state; <code>status</code> shows <code>next_phase</code>. Each phase command reads the same steps as the full run (<code>skills/factory/references/phase-&lt;name&gt;.md</code>), so the two cannot drift.</p>
+  </section>
+
+
+  <section aria-labelledby="h-mockup">
+    <h2 id="h-mockup"><span class="n">10</span>The living mockup (1.7)</h2>
+    <p>A requirement has <strong>one mockup and one link</strong>, from the first draft to the signed UI. When you ask for changes, the designer edits the same page and you open the same link again. A banner at the top lists each change you asked for, what was done about it, and any screen that changed without being asked for. Every version you saw is kept privately, fingerprinted screen by screen, so the factory knows exactly which screens changed between versions.</p>
+    <div class="canvas"><svg id="d-mockup" viewBox="0 0 1260 516" role="group" aria-labelledby="d-mockup-title"><title id="d-mockup-title">Mockup lifecycle: shown, rejected with feedback, revised in place at the same link, approved; then changes, conflicts, deviations, fix tasks and the built screen accepted during the build and review</title></svg></div>
+    <p class="hint"><span>Top: before you approve. Bottom: what can still change after you approve.</span><button type="button" data-clear="d-mockup">Clear focus</button></p>
+    <h3 class="subhead">When something changes</h3>
+    <div class="tablewrap"><table class="bank">
+      <thead><tr><th>Scenario</th><th>Command</th><th>What happens</th></tr></thead>
+      <tbody>
+        <tr><td><b>You want changes</b></td><td><code>mockup reject --screen SCR-n --text "…"</code></td><td>Each note becomes <code>FB-n</code>; screens you didn't mention are recorded as OK in that version. The designer edits <code>index.html</code> in place and answers every item; the page is republished to the same link.</td></tr>
+        <tr><td><b>The same screen keeps coming back</b></td><td>automatic</td><td>On the third round, one <code>revision-loop</code> incident, and the factory suggests a short call or a clarify question before a fourth version.</td></tr>
+        <tr><td><b>You approve</b></td><td><code>set mock_approved --by</code></td><td>The feedback closes, the proposal and mockup freeze, and the run goes straight on to planning.</td></tr>
+        <tr><td><b>You change your mind later</b></td><td><code>mockup change</code></td><td>From approval up to <code>pr_ready</code>. No build loop is used; only the UI tasks of screens whose mockup changed are rebuilt, and sign-offs of other screens stay.</td></tr>
+        <tr><td><b>A screen can't be built as drawn</b></td><td><code>mockup conflict</code></td><td>The developer stops with <code>mockup_infeasible</code>. You choose: change the mockup, accept a <code>mockup deviation</code> (fidelity is reported, not enforced, and shown on the UI review), or <code>--keep</code> it and retry.</td></tr>
+        <tr><td><b>You prefer what was built</b></td><td><code>mockup accept-built SCR-n</code></td><td>The designer updates only that screen from the built screenshots; the version goes up and you sign the screen again.</td></tr>
+        <tr><td><b>Verify or review finds a problem</b></td><td><code>task add --fix</code></td><td>A fix task joins <code>tasks.md</code> and is built like any other. A P0/P1 stays open until its fix task is done.</td></tr>
+        <tr><td><b>A decision changes after approval</b></td><td><code>mockup reconfirm</code></td><td>The approval is stale; the next gate waits until you reconfirm it or ask for a change. A UI sign-off goes stale the same way when a task on its screen finishes after it.</td></tr>
+        <tr><td><b>Another open run shows the same screen</b></td><td>automatic</td><td>A warning on both runs at <code>set proposed</code> and <code>set mock_approved</code>; it never blocks.</td></tr>
+      </tbody>
+    </table></div>
+  </section>
+
+  <section aria-labelledby="h-specclaw">
+    <h2 id="h-specclaw"><span class="n">11</span>What Proofline adds to SpecClaw</h2>
+    <p>SpecClaw makes one developer disciplined about specs: propose, plan, build, verify, pull request. Proofline keeps that backbone and turns it into a factory: a team of fenced agents does the work, scripts and a hook enforce every gate, people approve at fixed points, and each change ships with its proof and its cost. The two work together: the code-change lane can run through SpecClaw, the guard reads SpecClaw's <code>tasks.md</code>, and the PR body is written to <code>.specclaw/changes/</code>.</p>
+    <div class="tablewrap"><table class="bank">
+      <thead><tr><th>Phase</th><th>SpecClaw (lean)</th><th>Proofline</th></tr></thead>
+      <tbody>
+        <tr><td><b>Input</b></td><td>You describe the idea in chat</td><td>Chat text, a GitHub issue or a brief file. The text is fenced, scanned for injected instructions, and sorted into a lane: code, prototype, deck, research, doc or ops</td></tr>
+        <tr><td><b>Clarify</b></td><td>Asks once if the idea is missing</td><td>15 standard questions plus the requirement's own, each with a permanent id. Research waits until a named person answers every blocking one</td></tr>
+        <tr><td><b>Research</b></td><td>None</td><td>A researcher agent uses Context7 and the web and writes <code>research.md</code> with cited sources and versions</td></tr>
+        <tr><td><b>Proposal</b></td><td>One <code>change.md</code>: problem and acceptance criteria</td><td><code>proposal.md</code>: requirements, Given/When/Then criteria, edge cases, data model and screen ids (<code>SCR-n</code>)</td></tr>
+        <tr><td><b>Mockup</b></td><td>One shared <code>mock/index.html</code> with a section per change</td><td>One mockup per requirement at one link, built with a design skill, inspected to 0 FAIL, design tokens only. Feedback per screen (<code>FB-n</code>), revised in place</td></tr>
+        <tr><td><b>Approval</b></td><td>You say "approve"</td><td>A permission prompt records who approved which fingerprinted version. A subagent cannot approve</td></tr>
+        <tr><td><b>Plan</b></td><td>The fewest tasks that cover every criterion</td><td>Atomic tasks: one file, at most 60 changed lines, joined by <code>Provides</code>/<code>Uses</code> contracts, checked by a fresh-context task critic</td></tr>
+        <tr><td><b>Tests</b></td><td>At most one test per criterion, written during the build</td><td>Written first: unit, API, Playwright end-to-end, visual. They must fail for the right reason, then they are frozen</td></tr>
+        <tr><td><b>Build</b></td><td>You or Claude build each task; 2 retries, then stop</td><td>One developer agent per task, in parallel waves. Retry, then split or best-of-3, then you. Between waves the app must boot and every earlier test must pass</td></tr>
+        <tr><td><b>Verify</b></td><td>Tests, lint, preset check, quality scan, app vs mock screenshots</td><td>Tests plus mutation, changed-line coverage, SARIF, axe, Lighthouse, fidelity to the mockup at 3 widths, a black-box user-tester and a UX critic</td></tr>
+        <tr><td><b>Review</b></td><td>Optional local review</td><td>Two passes by a reviewer on a different model. Every P0 or P1 becomes a fix task</td></tr>
+        <tr><td><b>Hand-off</b></td><td><code>specclaw-pr</code> opens the PR</td><td>Evidence pack (criterion to tasks, commits, tests, screens), cost report and PR body. You open the PR</td></tr>
+        <tr><td><b>Close</b></td><td><code>archive</code> moves the change folder</td><td><code>set done</code> is your gate. It waits until every mistake in the run has a lesson you decided on</td></tr>
+      </tbody>
+    </table></div>
+    <h3 class="subhead">The pieces that make the difference</h3>
+    <ul class="rules">
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Black-box user-tester</b><span>Uses the running app in a browser the way a person would, against each criterion and review point, with screenshots. The guard stops it reading the code (R11), so it finds what a user finds. Its open P0 or P1 stops review.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Reviewer on a different model</b><span>Two independent read-only passes on another model than the builder, so the same blind spot does not write and approve the code. No PR while a P0/P1 is open.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Fresh-context task critic</b><span>Reads <code>tasks.md</code> with no memory of writing it: tasks too big, hidden coupling, missing contracts, criteria no task delivers. An open P0 stops <code>tasks_ready</code>.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>UX critic</b><span>Reviews screenshots of the built screens against the mockup and usability heuristics. Advisory only: its notes go on the UI review page for the person who signs.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Eleven role agents, fenced</b><span>Each agent writes only its own files, enforced by the guard from the hook's <code>agent_type</code>: the test-engineer cannot touch source, the developer only its one task file.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>Red for the right reason, then frozen</b><span>Tests exist before code and must fail on an assertion, not a compile error or broken fixture. Flaky tests are refused. Frozen files are hashed, so any later edit stops the next gate.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>Built screens scored against the mockup</b><span>Fidelity at 1440, 768 and 390 px (floor 0.8), the design inspector at 0 FAIL, axe with no serious issue, then you sign each screen side by side.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>Approval is a permission prompt</b><span>Every human gate is Claude Code's own prompt naming the gate and the approver, recorded once. A gate the prompt never showed is refused; typing <code>--by</code> is not approval.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>Runtime guard on every tool call</b><span>Denies destructive commands and secret reads, keeps frozen files frozen, asks before push, PR and deploy, and holds each task to its declared files.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>One writer for run state</b><span>Only <code>factory.py</code> moves a run, and it refuses any move without evidence. Gates judge only tests the script ran itself.</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>The living mockup</b><span>One link from first draft to signed UI, feedback answered item by item, changes after approval that rebuild only the changed screens, deviations and accept-built (section 10).</span></li>
+      <li><b><i class="k" style="background:var(--cloud-stroke)"></i>Research before design</b><span>Live library docs from Context7 and the web, versions cited, so the proposal is built on today's APIs, not the model's memory.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>Evidence pack and cost</b><span>Each criterion traces to its tasks, commits, tests, results and screens. The ledger records tokens and USD per agent; the Proofline Tracker shows it live.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>Learning loop</b><span>Every mistake is logged, a lesson is drafted, and it becomes active only when you approve it. A lesson broken twice can become a lint every later task must pass.</span></li>
+    </ul>
+    <h3 class="subhead">Kept from SpecClaw, and left with it</h3>
+    <p><b>Ported:</b> the clarify record (permanent question ids, a named person per answer, the pending-questions buffer), the prototype brief and map, the UI review against the prototype, one commit per task, the task format, and the principles: the script decides, one writer, warn rather than block where safe, fail open but loud. <b>Left with SpecClaw:</b> its coding-style presets and <code>preset-check</code>, the duplicate-code refactor step, <code>archive</code> and GitHub issue sync.</p>
+  </section>
+
+  <section aria-labelledby="h-features">
+    <h2 id="h-features"><span class="n">11</span>Key features</h2>
+    <p>What the software factory does, in one place.</p>
+    <ul class="rules">
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Black-box user-tester</b><span>Uses the running app in a browser like a real person, checks each acceptance criterion and takes screenshots. It is never allowed to read the code. Its P0 or P1 findings stop the review.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Reviewer on a different model</b><span>Two read-only review passes by another model than the one that built the code. No pull request while a P0 or P1 is open.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Fresh-eyes task critic</b><span>Checks the task list in a new context before any code: tasks too big, hidden coupling, criteria no task delivers.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>UX critic</b><span>Reviews screenshots of the built screens against the mockup. Advisory only: its notes go to the person who signs the UI.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>Eleven role agents</b><span>Each agent writes only its own files. The test-engineer cannot touch source code; the developer edits only its one task file.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>Tests first</b><span>Tests are written before the code, must fail for the right reason, and are then frozen. Flaky tests are refused.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>Small tasks, built in waves</b><span>One file and at most 60 lines per task, one commit each. A failing task is retried, then split or tried three ways, then handed to you.</span></li>
+      <li><b><i class="k" style="background:var(--messagebus-stroke)"></i>Screens checked against the mockup</b><span>Built screens are scored against the approved mockup at desktop, tablet and phone widths, with accessibility checks. You sign each screen.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>You approve, not the model</b><span>Every approval is Claude Code's own permission prompt naming the gate and the person. A subagent cannot approve.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>Guard on every tool call</b><span>Blocks destructive commands and secret reads, keeps approved files frozen, and asks before any push, pull request or deploy.</span></li>
+      <li><b><i class="k" style="background:var(--frontend-stroke)"></i>Living mockup</b><span>One clickable mockup per requirement at one link. Change requests are answered one by one, and later changes rebuild only the changed screens.</span></li>
+      <li><b><i class="k" style="background:var(--cloud-stroke)"></i>Research with live docs</b><span>Context7 and the web, with versions cited, so the design uses today's libraries.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>Proof with every pull request</b><span>An evidence pack links each acceptance criterion to its tasks, commits, tests and screens, with the cost of the run.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>Proofline Tracker</b><span>One live page per project from setup on: every run's phases with time and cost, each agent's result, the waves, quality, gates, guard decisions, a journal of what happened, and what needs you now. It updates itself while you watch.</span></li>
+      <li><b><i class="k" style="background:var(--database-stroke)"></i>Learns from mistakes</b><span>Every mistake is logged and a lesson is drafted. It becomes active only when you approve it.</span></li>
+    </ul>
+  </section>
+
+  <footer>Diagram style after Archify's classic preset. Source: <code>C:\dev\FDE\software-factory\docs\architecture.html</code></footer>
+</div>
+
+<script>
+(() => {
+'use strict';
+const NS = 'http://www.w3.org/2000/svg';
+const KIND = { people: 'frontend', agent: 'backend', script: 'messagebus', guard: 'security', db: 'database', ext: 'external', cloud: 'cloud' };
+const SIGIL = {
+  people: '<circle cx="8" cy="5.5" r="2.6"/><path d="M3 14c0-3 2.2-5 5-5s5 2 5 5"/>',
+  agent: '<rect x="3" y="4" width="10" height="9" rx="2"/><path d="M8 1.5v2.5M6 8h.01M10 8h.01M6 11h4"/>',
+  script: '<path d="M5 3 2 8l3 5M11 3l3 5-3 5M9.2 2.5 6.8 13.5"/>',
+  guard: '<path d="M8 1.5 13 3.5v4c0 3.2-2.2 5.6-5 6.9C5.2 13.1 3 10.7 3 7.5v-4z"/><path d="m5.8 8 1.6 1.6 3-3.2"/>',
+  db: '<ellipse cx="8" cy="4" rx="5" ry="2"/><path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>',
+  ext: '<circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2.2 2.2 2.2 9.8 0 12M8 2c-2.2 2.2-2.2 9.8 0 12"/>',
+  cloud: '<path d="M4.5 12.5h7.5a3 3 0 0 0 .3-6 4 4 0 0 0-7.7-.9A3.5 3.5 0 0 0 4.5 12.5z"/>',
+};
+const CW = 0.6; // JetBrains Mono advance width per font-size unit
+
+function el(tag, attrs, parent, html) {
+  const n = document.createElementNS(NS, tag);
+  for (const k in attrs) if (attrs[k] !== undefined && attrs[k] !== null) n.setAttribute(k, attrs[k]);
+  if (html !== undefined) n.innerHTML = html;
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function rounded(pts, r = 8) {
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1];
+    const d1 = Math.hypot(x1 - x0, y1 - y0), d2 = Math.hypot(x2 - x1, y2 - y1);
+    const rr = Math.min(r, d1 / 2, d2 / 2);
+    const ax = x1 - (x1 - x0) / d1 * rr, ay = y1 - (y1 - y0) / d1 * rr;
+    const bx = x1 + (x2 - x1) / d2 * rr, by = y1 + (y2 - y1) / d2 * rr;
+    d += ` L ${ax} ${ay} Q ${x1} ${y1} ${bx} ${by}`;
+  }
+  const last = pts[pts.length - 1];
+  return d + ` L ${last[0]} ${last[1]}`;
+}
+function label(g, x, y, text, size, cls) {
+  const w = text.length * size * CW + 8;
+  el('rect', { x: x - w / 2, y: y - size / 2 - 3, width: w, height: size + 6, rx: 3, class: 'c-mask' }, g);
+  el('text', { x, y: y + size / 2 - 1, 'font-size': size, 'text-anchor': 'middle', class: cls }, g).textContent = text;
+}
+
+function draw(svg, spec) {
+  const id = svg.id;
+  const defs = el('defs', {}, svg);
+  for (const s of ['default', 'emphasis', 'security', 'dashed']) {
+    el('marker', { id: `${id}-m-${s}`, markerWidth: 10, markerHeight: 7, refX: 9, refY: 3.5, orient: 'auto-start-reverse' }, defs,
+      `<polygon points="0 0, 10 3.5, 0 7" class="m-${s}"/>`);
+  }
+  el('pattern', { id: `${id}-grid`, width: 40, height: 40, patternUnits: 'userSpaceOnUse' }, defs,
+    '<path d="M 40 0 L 0 0 0 40" class="c-grid" stroke-width="0.5"/>');
+  el('rect', { width: '100%', height: '100%', fill: `url(#${id}-grid)` }, svg);
+
+  for (const ln of spec.lanes || []) {
+    const g = el('g', { class: 'rg' }, svg);
+    if (ln.shade) el('rect', { x: 0, y: ln.y, width: spec.w, height: ln.h, class: 'c-lane' }, g);
+    el('line', { x1: 0, x2: spec.w, y1: ln.y + ln.h, y2: ln.y + ln.h, class: 'c-laneline', 'stroke-width': 1 }, g);
+    el('text', { x: 20, y: ln.y + ln.h / 2 - (ln.sub ? 2 : -4), class: 't-primary', 'font-size': 11, 'font-weight': 600 }, g).textContent = ln.label;
+    if (ln.sub) el('text', { x: 20, y: ln.y + ln.h / 2 + 13, class: 't-dim', 'font-size': 9 }, g).textContent = ln.sub;
+  }
+  if (spec.lanes) el('line', { x1: 150, x2: 150, y1: spec.lanes[0].y, y2: spec.lanes.at(-1).y + spec.lanes.at(-1).h, class: 'c-laneline', 'stroke-width': 1 }, svg);
+
+  const regionLabels = [];
+  for (const r of spec.regions || []) {
+    const g = el('g', { class: 'rg' }, svg);
+    el('rect', { x: r.x, y: r.y, width: r.w, height: r.h, rx: 12, class: 'c-region', 'stroke-width': 1 }, g);
+    regionLabels.push(r);
+  }
+
+  const edgeLayer = el('g', {}, svg);
+  const labelLayer = el('g', {}, svg);
+  for (const e of spec.edges) {
+    const style = e.style || 'default';
+    const p = el('path', {
+      d: rounded(e.pts), class: `edge a-${style}`, 'stroke-width': style === 'emphasis' ? 1.8 : 1.5,
+      'marker-end': e.noArrow ? null : `url(#${id}-m-${style})`, 'marker-start': e.both ? `url(#${id}-m-${style})` : null,
+      'data-from': e.from, 'data-to': e.to,
+    }, edgeLayer);
+    if (e.label) {
+      const g = el('g', { class: 'elabel', 'data-from': e.from, 'data-to': e.to }, labelLayer);
+      label(g, e.label[0], e.label[1], e.label[2], 8, 't-edge');
+    }
+  }
+
+  for (const n of spec.nodes) {
+    const kind = KIND[n.k];
+    const g = el('g', { class: 'nd', tabindex: 0, role: 'button', 'data-id': n.id, 'aria-pressed': 'false',
+      'aria-label': `${n.l}${n.s ? ', ' + n.s.join(', ') : ''}. Show its connections.` }, svg);
+    el('title', {}, g).textContent = [n.l].concat(n.s || []).join(' · ');
+    if (n.diamond) {
+      const { cx, cy, hw, hh } = n;
+      const pts = `${cx - hw},${cy} ${cx},${cy - hh} ${cx + hw},${cy} ${cx},${cy + hh}`;
+      el('polygon', { points: pts, class: 'c-mask' }, g);
+      el('polygon', { points: pts, class: `c-${kind}`, 'stroke-width': 1.8 }, g);
+      el('text', { x: cx, y: cy - 2, 'text-anchor': 'middle', class: 't-primary', 'font-size': 11, 'font-weight': 700 }, g).textContent = n.l;
+      el('text', { x: cx, y: cy + 12, 'text-anchor': 'middle', class: 't-muted', 'font-size': 8.5 }, g).textContent = n.s[0];
+      continue;
+    }
+    el('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 6, class: 'c-mask' }, g);
+    el('rect', { x: n.x, y: n.y, width: n.w, height: n.h, rx: 6, class: `c-${kind}`, 'stroke-width': 1.5 }, g);
+    el('g', { class: `sigil s-${kind}`, transform: `translate(${n.x + 6} ${n.y + 6}) scale(0.6875)`, 'aria-hidden': 'true' }, g, SIGIL[n.k]);
+    const subs = n.s || [];
+    const cx = n.x + n.w / 2;
+    const top = n.y + n.h / 2 - subs.length * 6.5 + 4;
+    el('text', { x: cx, y: top, 'text-anchor': 'middle', class: 't-primary', 'font-size': n.fs || 11, 'font-weight': 600 }, g).textContent = n.l;
+    subs.forEach((s, i) => {
+      el('text', { x: cx, y: top + 15 + i * 12, 'text-anchor': 'middle', class: 't-muted', 'font-size': n.ss || 8.5 }, g).textContent = s;
+    });
+  }
+
+  for (const r of regionLabels) {
+    const g = el('g', { class: 'rg' }, svg);
+    const w = r.label.length * 9 * CW + 10;
+    el('rect', { x: r.x + 6, y: r.y + 8, width: w, height: 16, rx: 3, class: 'c-mask' }, g);
+    el('text', { x: r.x + 11, y: r.y + 20, class: 't-cloud', 'font-size': 9, 'font-weight': 600 }, g).textContent = r.label;
+  }
+
+  if (spec.legend) {
+    const g = el('g', { class: 'rg' }, svg);
+    let x = spec.legend.x;
+    const y = spec.legend.y;
+    el('text', { x, y: y - 14, class: 't-primary', 'font-size': 12, 'font-weight': 650 }, g).textContent = 'Legend';
+    for (const item of spec.legend.items) {
+      if (item.kind) el('rect', { x, y: y - 9, width: 16, height: 10, rx: 2.5, class: `c-${item.kind}`, 'stroke-width': 1 }, g);
+      if (item.edge) el('path', { d: `M ${x} ${y - 4} L ${x + 22} ${y - 4}`, class: `a-${item.edge}`, 'stroke-width': 1.6 }, g);
+      if (item.region) el('rect', { x, y: y - 9, width: 16, height: 10, rx: 2.5, class: 'c-region', 'stroke-width': 1 }, g);
+      const tx = x + (item.edge ? 28 : 22);
+      el('text', { x: tx, y, class: 't-muted', 'font-size': 10, 'font-weight': 500 }, g).textContent = item.label;
+      x = tx + item.label.length * 10 * CW + 22;
+    }
+  }
+
+  // click-to-trace
+  const nodes = [...svg.querySelectorAll('.nd')];
+  const edges = [...svg.querySelectorAll('.edge, .elabel')];
+  const ends = (e) => (e.dataset.from + ' ' + e.dataset.to).split(/\s+/).filter(Boolean);
+  function clear() {
+    svg.classList.remove('focusing');
+    nodes.forEach((n) => { n.classList.remove('on'); n.setAttribute('aria-pressed', 'false'); });
+    edges.forEach((e) => e.classList.remove('on'));
+  }
+  function focus(idd) {
+    const already = svg.classList.contains('focusing') && svg.querySelector(`.nd[data-id="${idd}"]`).classList.contains('on')
+      && svg.querySelector(`.nd[data-id="${idd}"]`).getAttribute('aria-pressed') === 'true';
+    clear();
+    if (already) return;
+    svg.classList.add('focusing');
+    const lit = new Set([idd]);
+    edges.forEach((e) => { const ids = ends(e); if (ids.includes(idd)) { e.classList.add('on'); ids.forEach((i) => lit.add(i)); } });
+    nodes.forEach((n) => { if (lit.has(n.dataset.id)) n.classList.add('on'); });
+    svg.querySelector(`.nd[data-id="${idd}"]`).setAttribute('aria-pressed', 'true');
+  }
+  nodes.forEach((n) => {
+    n.addEventListener('click', (ev) => { ev.stopPropagation(); focus(n.dataset.id); });
+    n.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); focus(n.dataset.id); } });
+  });
+  svg.addEventListener('click', clear);
+  svg.clear = clear;
+}
+
+/* ---------------- 01 architecture ---------------- */
+const A = { w: 1260, nodes: [], edges: [], regions: [] };
+A.regions = [
+  { x: 270, y: 110, w: 520, h: 430, label: 'Claude Code session · your machine' },
+  { x: 815, y: 110, w: 230, h: 232, label: 'Deterministic scripts' },
+  { x: 815, y: 372, w: 230, h: 232, label: 'Repo, committed with the code' },
+  { x: 1066, y: 108, w: 188, h: 132, label: 'Live knowledge' },
+  { x: 1066, y: 440, w: 188, h: 146, label: 'Human gate required' },
+];
+A.nodes = [
+  { id: 'you', k: 'people', x: 40, y: 142, w: 170, h: 56, l: 'You', s: ['requirement · approvals'] },
+  { id: 'chat', k: 'ext', x: 40, y: 300, w: 170, h: 48, l: 'Chat', s: ['/proofline:factory'] },
+  { id: 'issue', k: 'ext', x: 40, y: 364, w: 170, h: 48, l: 'GitHub issue', s: ['#42 · label factory'] },
+  { id: 'brief', k: 'ext', x: 40, y: 428, w: 170, h: 48, l: 'Brief on disk', s: ['a .md file'] },
+  { id: 'api', k: 'cloud', x: 40, y: 500, w: 170, h: 56, l: 'Claude API', s: ['Opus · Sonnet · Haiku'] },
+  { id: 'orch', k: 'agent', x: 290, y: 140, w: 480, h: 56, l: 'Orchestrator skill (factory)', s: ['routes by lane · dispatches agents · never builds · gates ask you'] },
+  { id: 'intake', k: 'agent', x: 290, y: 222, w: 150, h: 44, l: 'intake-analyst', s: ['outcome · ACs · questions'] },
+  { id: 'critic', k: 'agent', x: 455, y: 222, w: 150, h: 44, l: 'task-critic', s: ['fresh eyes on tasks.md'] },
+  { id: 'research', k: 'agent', x: 620, y: 222, w: 150, h: 44, l: 'researcher', s: ['Context7 · web'] },
+  { id: 'architect', k: 'agent', x: 290, y: 274, w: 150, h: 44, l: 'architect', s: ['proposal · atomic tasks'] },
+  { id: 'usertest', k: 'agent', x: 455, y: 274, w: 150, h: 44, l: 'user-tester', s: ['black box, never code'] },
+  { id: 'designer', k: 'agent', x: 620, y: 274, w: 150, h: 44, l: 'designer', s: ['one mockup · revises'] },
+  { id: 'developer', k: 'agent', x: 290, y: 326, w: 150, h: 44, l: 'developer × task', s: ['one file · ≤60 lines'] },
+  { id: 'ux', k: 'agent', x: 455, y: 326, w: 150, h: 44, l: 'ux-critic', s: ['advisory, per screen'] },
+  { id: 'tester', k: 'agent', x: 620, y: 326, w: 150, h: 44, l: 'test-engineer', s: ['red tests · verify'] },
+  { id: 'reviewer', k: 'agent', x: 290, y: 378, w: 150, h: 44, l: 'reviewer', s: ['other model · 2 passes'] },
+  { id: 'release', k: 'agent', x: 455, y: 378, w: 150, h: 44, l: 'release-docs', s: ['PR body · cost report'] },
+  { id: 'hooks', k: 'guard', x: 290, y: 446, w: 480, h: 76, l: 'Hooks, run by Claude Code', s: ['guard.py: deny, ask or allow every call · your gates become a prompt', 'subagent_start: lessons to each agent · ledger: $ per agent · resume'] },
+  { id: 'fpy', k: 'script', x: 830, y: 138, w: 200, h: 44, l: 'factory.py', s: ['only state writer · gates'] },
+  { id: 'records', k: 'script', x: 830, y: 188, w: 200, h: 44, l: 'record keepers', s: ['clarify · signoff · feedback'] },
+  { id: 'judges', k: 'script', x: 830, y: 238, w: 200, h: 56, l: 'judges, never write', s: ['checks · build · quality · ui', 'fidelity · report · test_results'] },
+  { id: 'learnpy', k: 'script', x: 830, y: 300, w: 200, h: 36, l: 'learn.py', s: ['incidents → lessons you approve'] },
+  { id: 'specs', k: 'db', x: 830, y: 400, w: 200, h: 44, l: 'specs/<NNN-slug>/', s: ['proposal · mockup · feedback'] },
+  { id: 'fdir', k: 'db', x: 830, y: 450, w: 200, h: 44, l: '.factory/', s: ['runs · snapshots · ledger · asks'] },
+  { id: 'lessons', k: 'db', x: 830, y: 500, w: 200, h: 44, l: 'Lessons', s: ['.factory/ + ~/.claude/proofline'] },
+  { id: 'claudemd', k: 'db', x: 830, y: 550, w: 200, h: 44, l: 'CLAUDE.md', s: ['project rules for agents'] },
+  { id: 'c7', k: 'ext', x: 1080, y: 134, w: 160, h: 44, l: 'Context7', s: ['library docs'] },
+  { id: 'web', k: 'ext', x: 1080, y: 186, w: 160, h: 44, l: 'Web search', s: ['cited pages'] },
+  { id: 'taste', k: 'ext', x: 1080, y: 320, w: 160, h: 44, l: 'Taste inspector', s: ['Edge · 0 FAIL'] },
+  { id: 'pw', k: 'ext', x: 1080, y: 372, w: 160, h: 44, l: 'Playwright Test', s: ['E2E in Edge'] },
+  { id: 'gh', k: 'ext', x: 1080, y: 468, w: 160, h: 44, l: 'GitHub', s: ['push · PR · CI'] },
+  { id: 'azure', k: 'ext', x: 1080, y: 520, w: 160, h: 44, l: 'Deploys', s: ['Azure via IaC · any host'] },
+  { id: 'artifacts', k: 'ext', x: 40, y: 580, w: 170, h: 56, l: 'Claude artifacts', s: ['mockup · UI review', 'Proofline Tracker · live'] },
+];
+A.edges = [
+  { from: 'you', to: 'orch', style: 'emphasis', both: true, pts: [[210, 170], [290, 170]], label: [250, 160, 'approves'] },
+  { from: 'chat', to: 'orch', pts: [[210, 324], [240, 324]], noArrow: true },
+  { from: 'issue', to: 'orch', pts: [[210, 388], [240, 388]], noArrow: true },
+  { from: 'brief', to: 'orch', pts: [[210, 452], [240, 452], [240, 186], [290, 186]], label: [240, 258, 'intake'] },
+  { from: 'chat issue', to: 'orch', pts: [[240, 324], [240, 452]], noArrow: true },
+  { from: 'orch', to: 'intake architect developer reviewer', style: 'emphasis', pts: [[365, 196], [365, 222]] },
+  { from: 'orch', to: 'critic usertest ux release', style: 'emphasis', pts: [[530, 196], [530, 222]] },
+  { from: 'orch', to: 'research designer tester', style: 'emphasis', pts: [[695, 196], [695, 222]] },
+  { from: 'intake architect developer reviewer', to: 'hooks', style: 'security', pts: [[365, 422], [365, 446]] },
+  { from: 'critic usertest ux release', to: 'hooks', style: 'security', pts: [[530, 422], [530, 446]] },
+  { from: 'research designer tester', to: 'hooks', style: 'security', pts: [[695, 370], [695, 446]] },
+  { from: 'orch', to: 'fpy records judges learnpy', style: 'emphasis', pts: [[770, 168], [830, 168]] },
+  { from: 'learnpy', to: 'lessons', style: 'dashed', pts: [[1030, 318], [1040, 318], [1040, 522], [1030, 522]] },
+  { from: 'research', to: 'c7 web', pts: [[770, 244], [806, 244], [806, 96], [1190, 96], [1190, 134]], label: [960, 96, 'live docs, versions cited'] },
+  { from: 'designer', to: 'taste', pts: [[770, 296], [795, 296], [795, 350], [1060, 350], [1060, 342], [1080, 342]], label: [890, 350, 'inspect to 0 FAIL'] },
+  { from: 'tester', to: 'pw', pts: [[770, 362], [1066, 362], [1066, 394], [1080, 394]], label: [972, 362, 'E2E and visual'] },
+  { from: 'hooks', to: 'specs', style: 'dashed', pts: [[770, 458], [800, 458], [800, 422], [830, 422]] },
+  { from: 'hooks', to: 'fdir', style: 'dashed', pts: [[770, 472], [830, 472]] },
+  { from: 'hooks', to: 'gh azure', style: 'security', pts: [[530, 522], [530, 648], [1160, 648], [1160, 586]], label: [820, 648, 'push · PR · deploy ask you first'] },
+  { from: 'hooks', to: 'artifacts', pts: [[300, 522], [300, 608], [210, 608]], label: [255, 608, 'publishes'] },
+  { from: 'hooks', to: 'api', pts: [[270, 528], [210, 528]] },
+];
+A.legend = { x: 40, y: 698, items: [
+  { kind: 'frontend', label: 'People' }, { kind: 'backend', label: 'Skill and agents' }, { kind: 'messagebus', label: 'Scripts' },
+  { kind: 'security', label: 'Guard hooks' }, { kind: 'database', label: 'Repo state' }, { kind: 'external', label: 'Outside systems' },
+  { region: true, label: 'Boundary' }, { edge: 'emphasis', label: 'Main flow' }, { edge: 'security', label: 'Guarded' }, { edge: 'dashed', label: 'Writes' },
+] };
+
+/* ---------------- 02 pipeline swimlanes ---------------- */
+const F = { w: 1400, nodes: [], edges: [] };
+F.lanes = [
+  { y: 60, h: 96, label: 'You', sub: 'two decisions', shade: true },
+  { y: 156, h: 96, label: 'Orchestrator', sub: 'factory skill' },
+  { y: 252, h: 96, label: 'Role agents', sub: 'Claude', shade: true },
+  { y: 348, h: 96, label: 'Gate checks', sub: 'factory.py' },
+  { y: 444, h: 96, label: 'Repo files', sub: 'specs/ · .factory/', shade: true },
+  { y: 540, h: 96, label: 'Learning loop', sub: 'every stage' },
+];
+const cx = (i) => 226 + 122 * i, W = 104, bx = (i) => cx(i) - W / 2;
+const stages = ['Clarify', 'Research', 'Proposal', 'Mockup', 'Gate 1', 'Tasks', 'Tests first', 'Build', 'Verify', 'Hand-off'];
+const box = (id, i, laneY, k, l, s) => ({ id, k, x: bx(i), y: laneY + 16, w: W, h: 64, l, s, fs: 10.5 });
+F.nodes = [
+  box('f-you', 0, 60, 'people', 'You', ['requirement', 'answers by name']),
+  box('f-intake', 0, 156, 'script', 'intake', ['analyst · SQ + CQ']),
+  { id: 'f-orch', k: 'agent', x: bx(1), y: 172, w: bx(3) + W - bx(1), h: 64, l: 'dispatches each agent, waits', s: ['records every state change', 'through factory.py'] },
+  { id: 'f-orch2', k: 'agent', x: bx(5), y: 172, w: cx(8) + W / 2 - bx(5), h: 64, l: 'one developer per task, a wave at a time', s: ['task start / done through factory.py · never works around a refused gate'] },
+  box('f-res', 1, 252, 'agent', 'researcher', ['versions cited']),
+  box('f-prop', 2, 252, 'agent', 'architect', ['FRs · G/W/T ACs']),
+  box('f-mock', 3, 252, 'agent', 'designer', ['clickable mockup']),
+  { id: 'f-g1', k: 'people', diamond: true, cx: cx(4), cy: 108, hw: 56, hh: 36, l: 'Gate 1', s: ['approve v<N>'] },
+  box('f-tasks', 5, 252, 'agent', 'architect', ['atomic tasks']),
+  box('f-tests', 6, 252, 'agent', 'test-engineer', ['tests first']),
+  box('f-build', 7, 252, 'agent', 'developer ×N', ['task by task']),
+  box('f-verify', 8, 252, 'agent', 'verify, review', ['E2E · visual · P0']),
+  box('f-release', 9, 252, 'agent', 'release-docs', ['PR body · cost']),
+  { id: 'f-g2', k: 'people', diamond: true, cx: cx(9), cy: 108, hw: 56, hh: 36, l: 'Gate 2', s: ['sign UI · PR'] },
+  box('k-intake', 0, 348, 'script', 'all SQ judged', ['blocking answered']),
+  box('k-res', 1, 348, 'script', '2+ sources', ['each has a version']),
+  box('k-prop', 2, 348, 'script', 'FR ↔ AC', ['every Q id named']),
+  box('k-mock', 3, 348, 'script', '0 FAIL · brief', ['shown = approved']),
+  box('k-tasks', 5, 348, 'script', '1 file · ≤60 lines', ['contracts · no cycles']),
+  box('k-tests', 6, 348, 'script', 'new tests fail', ['old pass · freeze']),
+  box('k-build', 7, 348, 'script', 'its tests pass', ['per task']),
+  box('k-verify', 8, 348, 'script', 'all green', ['no regressions']),
+  box('r-intake', 0, 444, 'db', 'decisions.md', ['+ options pack']),
+  box('r-res', 1, 444, 'db', 'research.md', ['cited']),
+  box('r-prop', 2, 444, 'db', 'proposal.md', ['frozen at gate 1']),
+  box('r-mock', 3, 444, 'db', 'mockup/', ['one link, vN']),
+  box('r-tasks', 5, 444, 'db', 'tasks.md', ['waves']),
+  box('r-tests', 6, 444, 'db', 'testplan.md', ['+ red tests']),
+  box('r-build', 7, 444, 'db', 'code', ['one commit / task']),
+  box('r-verify', 8, 444, 'db', 'reports', ['verify · review']),
+  box('r-gh', 9, 444, 'ext', 'GitHub PR', ['you merge']),
+  { id: 'l-inc', k: 'script', x: bx(0), y: 556, w: 226, h: 64, l: 'mistake logged', s: ['refused gate · failed task', 'rework · your change request'], fs: 10.5 },
+  { id: 'l-fix', k: 'agent', x: bx(2), y: 556, w: 226, h: 64, l: 'fixed, lesson drafted', s: ['what · cause · fix · rule', 'or a repeat of an old one'], fs: 10.5 },
+  { id: 'l-ok', k: 'people', diamond: true, cx: cx(4), cy: 588, hw: 56, hh: 32, l: 'Lesson?', s: ['you decide'] },
+  { id: 'l-store', k: 'db', x: bx(5), y: 556, w: 226, h: 64, l: 'approved lessons', s: ['this project + every project', 'append-only trail'], fs: 10.5 },
+  { id: 'l-use', k: 'agent', x: bx(7), y: 556, w: 226, h: 64, l: 'handed to agents', s: ['in every later dispatch', 'broken again → scripted check'], fs: 10.5 },
+  box('l-done', 9, 540, 'script', 'done waits', ['no open mistakes', 'or pending lessons']),
+];
+const mid = 300; // agent row centre
+F.edges = [
+  { from: 'f-you', to: 'f-intake', style: 'emphasis', pts: [[cx(0), 140], [cx(0), 172]] },
+  { from: 'f-intake', to: 'f-res', style: 'emphasis', pts: [[cx(0) + 16, 236], [cx(0) + 16, mid], [bx(1), mid]] },
+  { from: 'f-intake', to: 'k-intake', pts: [[cx(0) - 16, 236], [cx(0) - 16, 364]] },
+  { from: 'k-intake', to: 'r-intake', style: 'dashed', pts: [[cx(0) - 16, 428], [cx(0) - 16, 460]] },
+  { from: 'f-res', to: 'f-prop', style: 'emphasis', pts: [[bx(1) + W, mid], [bx(2), mid]] },
+  { from: 'f-prop', to: 'f-mock', style: 'emphasis', pts: [[bx(2) + W, mid], [bx(3), mid]] },
+  { from: 'f-mock', to: 'f-g1', style: 'emphasis', pts: [[bx(3) + W, 288], [cx(4) - 14, 288], [cx(4) - 14, 135]] },
+  { from: 'f-g1', to: 'f-tasks', style: 'emphasis', pts: [[cx(4) + 14, 135], [cx(4) + 14, 312], [bx(5), 312]], label: [cx(4) + 14, 204, 'approved'] },
+  { from: 'f-tasks', to: 'f-tests', style: 'emphasis', pts: [[bx(5) + W, mid], [bx(6), mid]] },
+  { from: 'f-tests', to: 'f-build', style: 'emphasis', pts: [[bx(6) + W, mid], [bx(7), mid]] },
+  { from: 'f-build', to: 'f-verify', style: 'emphasis', pts: [[bx(7) + W, mid], [bx(8), mid]] },
+  { from: 'f-verify', to: 'f-build', style: 'security', pts: [[cx(8), 268], [cx(8), 260], [cx(7), 260], [cx(7), 268]], label: [(cx(7) + cx(8)) / 2, 260, 'fails, max 3'] },
+  { from: 'f-verify', to: 'f-release', style: 'emphasis', pts: [[bx(8) + W, mid], [bx(9), mid]] },
+  { from: 'f-release', to: 'f-g2', style: 'emphasis', pts: [[cx(9), 268], [cx(9), 144]] },
+  { from: 'f-g2', to: 'r-gh', style: 'security', pts: [[cx(9) + 56, 108], [1392, 108], [1392, 492], [bx(9) + W, 492]] },
+  { from: 'l-inc', to: 'l-fix', style: 'emphasis', pts: [[bx(0) + 226, 588], [bx(2), 588]] },
+  { from: 'l-fix', to: 'l-ok', style: 'emphasis', pts: [[bx(2) + 226, 588], [cx(4) - 56, 588]] },
+  { from: 'l-ok', to: 'l-store', style: 'emphasis', pts: [[cx(4) + 56, 588], [bx(5), 588]] },
+  { from: 'l-store', to: 'l-use', style: 'emphasis', pts: [[bx(5) + 226, 588], [bx(7), 588]] },
+  { from: 'l-use', to: 'l-done', pts: [[bx(7) + 226, 588], [bx(9), 588]] },
+];
+for (const [a, k, r, i] of [['f-res', 'k-res', 'r-res', 1], ['f-prop', 'k-prop', 'r-prop', 2], ['f-mock', 'k-mock', 'r-mock', 3],
+  ['f-tasks', 'k-tasks', 'r-tasks', 5], ['f-tests', 'k-tests', 'r-tests', 6], ['f-build', 'k-build', 'r-build', 7], ['f-verify', 'k-verify', 'r-verify', 8]]) {
+  F.edges.push({ from: a, to: k, pts: [[cx(i), 332], [cx(i), 364]] });
+  F.edges.push({ from: k, to: r, style: 'dashed', pts: [[cx(i), 428], [cx(i), 460]] });
+}
+F.nodes.forEach((n) => { if (n.id === 'f-orch' || n.id === 'f-orch2') { n.fs = 11; } });
+F.legend = { x: 20, y: 686, items: [
+  { kind: 'frontend', label: 'You (diamond = decision)' }, { kind: 'backend', label: 'Agents' }, { kind: 'messagebus', label: 'Script check' },
+  { kind: 'database', label: 'Repo file' }, { kind: 'external', label: 'Outside system' },
+  { edge: 'emphasis', label: 'Work moves on' }, { edge: 'security', label: 'Retry or gated' }, { edge: 'dashed', label: 'Writes' },
+] };
+
+/* ---------------- 03 learning cycle ---------------- */
+const L = { w: 1260, regions: [
+  { x: 20, y: 22, w: 1220, h: 140, label: 'After a mistake · this run' },
+  { x: 20, y: 196, w: 1220, h: 140, label: 'Every later run' },
+] };
+L.nodes = [
+  { id: 'm-wrong', k: 'guard', x: 40, y: 62, w: 190, h: 56, l: 'Something goes wrong', s: ['refused gate · failed task', 'rework · your change · slip'] },
+  { id: 'm-inc', k: 'script', x: 290, y: 62, w: 220, h: 56, l: 'Incident logged', s: ['by factory.py itself; repeats', 'counted, drafts close alone'] },
+  { id: 'm-fix', k: 'agent', x: 540, y: 62, w: 220, h: 56, l: 'Fixed first', s: ['orchestrator fixes the cause', 'within the retry limits'] },
+  { id: 'm-draft', k: 'agent', x: 790, y: 62, w: 220, h: 56, l: 'Lesson drafted', s: ['what · cause · fix · rule', 'learn propose (L-n / G-n)'] },
+  { id: 'm-you', k: 'people', diamond: true, cx: 1150, cy: 90, hw: 80, hh: 44, l: 'You decide', s: ['approve or reject'] },
+  { id: 'm-active', k: 'db', x: 1060, y: 236, w: 170, h: 56, l: 'Active lesson', s: ['LEARNINGS.md trail', 'who approved and why'] },
+  { id: 'm-hand', k: 'agent', x: 790, y: 236, w: 220, h: 56, l: 'Handed to agents', s: ['SubagentStart hook adds them', 'logged per run and agent'] },
+  { id: 'm-again', k: 'people', diamond: true, cx: 640, cy: 264, hw: 74, hh: 40, l: 'Same mistake?', s: ['in a later run'] },
+  { id: 'm-repeat', k: 'script', x: 290, y: 236, w: 220, h: 56, l: 'Repeat counted', s: ['the written rule did not hold', 'learn repeat L-n'] },
+  { id: 'm-check', k: 'guard', x: 40, y: 236, w: 190, h: 56, l: 'Check in code', s: ['new guard rule or gate', 'learn enforce L-n'] },
+];
+L.edges = [
+  { from: 'm-wrong', to: 'm-inc', style: 'emphasis', pts: [[230, 90], [290, 90]] },
+  { from: 'm-inc', to: 'm-fix', style: 'emphasis', pts: [[510, 90], [540, 90]] },
+  { from: 'm-fix', to: 'm-draft', style: 'emphasis', pts: [[760, 90], [790, 90]] },
+  { from: 'm-draft', to: 'm-you', style: 'emphasis', pts: [[1010, 90], [1070, 90]] },
+  { from: 'm-you', to: 'm-active', style: 'emphasis', pts: [[1150, 134], [1150, 236]], label: [1150, 182, 'approved'] },
+  { from: 'm-active', to: 'm-hand', style: 'emphasis', pts: [[1060, 264], [1010, 264]] },
+  { from: 'm-hand', to: 'm-again', style: 'emphasis', pts: [[790, 264], [714, 264]] },
+  { from: 'm-again', to: 'm-repeat', style: 'security', pts: [[566, 264], [510, 264]], label: [538, 252, 'yes'] },
+  { from: 'm-repeat', to: 'm-check', style: 'security', pts: [[290, 264], [230, 264]] },
+  { from: 'm-check', to: 'm-wrong', style: 'dashed', pts: [[135, 236], [135, 118]], label: [135, 177, 'prevents it'] },
+];
+L.legend = { x: 40, y: 382, items: [
+  { kind: 'security', label: 'Mistake or check' }, { kind: 'messagebus', label: 'Script' }, { kind: 'backend', label: 'Agents' },
+  { kind: 'frontend', label: 'Decision' }, { kind: 'database', label: 'Lesson store' },
+  { edge: 'emphasis', label: 'Normal path' }, { edge: 'security', label: 'Rule did not hold' }, { edge: 'dashed', label: 'Stops it next time' },
+] };
+draw(document.getElementById('d-learn'), L);
+
+/* ---------------- 04 who approves ---------------- */
+const G = { w: 1260, regions: [
+  { x: 20, y: 22, w: 1220, h: 206, label: 'The only way a human gate passes' },
+  { x: 20, y: 256, w: 1220, h: 120, label: 'Refused, and by which check' },
+] };
+G.nodes = [
+  { id: 'g-orch', k: 'agent', x: 40, y: 62, w: 210, h: 56, l: 'Orchestrator', s: ['factory.py set mock_approved', '--by <your name>'] },
+  { id: 'g-guard', k: 'guard', x: 290, y: 62, w: 190, h: 56, l: 'guard.py R8', s: ['a human gate: ask, never allow', 'shows you the gate and name'] },
+  { id: 'g-you', k: 'people', diamond: true, cx: 610, cy: 90, hw: 86, hh: 44, l: 'You click', s: ['allow or deny'] },
+  { id: 'g-rec', k: 'db', x: 500, y: 158, w: 220, h: 48, l: 'human-asks.jsonl', s: ['gate · name · 15 minutes'] },
+  { id: 'g-fpy', k: 'script', x: 740, y: 62, w: 220, h: 56, l: 'factory.py', s: ['an unused record for this gate', 'and name? a person? listed?'] },
+  { id: 'g-pass', k: 'script', x: 1000, y: 62, w: 220, h: 56, l: 'Gate passes', s: ['record used up', 'frozen files hashed'] },
+  { id: 'x-sub', k: 'agent', x: 40, y: 296, w: 200, h: 56, l: 'A subagent', s: ['runs the same command'] },
+  { id: 'x-deny', k: 'guard', x: 280, y: 296, w: 200, h: 56, l: 'Denied by the guard', s: ['subagents never pass a gate'] },
+  { id: 'x-hide', k: 'guard', x: 520, y: 296, w: 220, h: 56, l: 'Hidden command', s: ['a script, string pieces', 'no record: factory.py refuses'] },
+  { id: 'x-fake', k: 'guard', x: 780, y: 296, w: 200, h: 56, l: '--results fake.json', s: ['denied by the guard', 'refused inside Claude Code'] },
+  { id: 'x-edit', k: 'guard', x: 1020, y: 296, w: 200, h: 56, l: 'Frozen file edited', s: ['by any route: hash differs', 'the next gate stops'] },
+];
+G.edges = [
+  { from: 'g-orch', to: 'g-guard', style: 'emphasis', pts: [[250, 90], [290, 90]] },
+  { from: 'g-guard', to: 'g-you', style: 'emphasis', pts: [[480, 90], [524, 90]], label: [502, 78, 'ask'] },
+  { from: 'g-guard', to: 'g-rec', style: 'dashed', pts: [[385, 118], [385, 182], [500, 182]], label: [430, 182, 'writes'] },
+  { from: 'g-you', to: 'g-fpy', style: 'emphasis', pts: [[696, 90], [740, 90]], label: [718, 78, 'runs'] },
+  { from: 'g-rec', to: 'g-fpy', style: 'dashed', pts: [[720, 182], [850, 182], [850, 118]], label: [790, 182, 'checks'] },
+  { from: 'g-fpy', to: 'g-pass', style: 'emphasis', pts: [[960, 90], [1000, 90]] },
+  { from: 'x-sub', to: 'x-deny', style: 'security', pts: [[240, 324], [280, 324]] },
+];
+G.legend = { x: 40, y: 410, items: [
+  { kind: 'backend', label: 'Agent' }, { kind: 'security', label: 'Guard or refusal' }, { kind: 'frontend', label: 'You' },
+  { kind: 'database', label: 'Record' }, { kind: 'messagebus', label: 'Script' },
+  { edge: 'emphasis', label: 'Gate path' }, { edge: 'dashed', label: 'Writes or reads' }, { edge: 'security', label: 'Refused' },
+] };
+draw(document.getElementById('d-gate'), G);
+
+/* ---------------- 10 living mockup ---------------- */
+const M = { w: 1260, regions: [
+  { x: 20, y: 22, w: 1220, h: 206, label: 'Before approval · one link, updated in place' },
+  { x: 20, y: 244, w: 1220, h: 218, label: 'After approval · build, verify and review' },
+] };
+M.nodes = [
+  { id: 'mk-design', k: 'agent', x: 40, y: 62, w: 190, h: 56, l: 'designer', s: ['mockup/index.html', 'brief.md · tokens'] },
+  { id: 'mk-shown', k: 'script', x: 270, y: 62, w: 210, h: 56, l: 'set proposed --url', s: ['same link every time', 'fingerprint per screen'] },
+  { id: 'mk-you', k: 'people', diamond: true, cx: 610, cy: 90, hw: 86, hh: 44, l: 'You review', s: ['approve or change'] },
+  { id: 'mk-reject', k: 'script', x: 740, y: 62, w: 220, h: 56, l: 'mockup reject', s: ['FB-n per screen', 'other screens OK in vN'] },
+  { id: 'mk-revise', k: 'agent', x: 1000, y: 62, w: 220, h: 56, l: 'designer revises', s: ['edits index.html in place', 'ADDRESSES / DECLINED'] },
+  { id: 'mk-snap', k: 'db', x: 270, y: 158, w: 210, h: 48, l: 'snapshot vN/', s: ['private · never published'] },
+  { id: 'mk-fb', k: 'db', x: 740, y: 158, w: 220, h: 48, l: 'feedback.md', s: ['items · answers · rounds'] },
+  { id: 'mk-change', k: 'script', x: 40, y: 300, w: 200, h: 56, l: 'mockup change', s: ['approval to pr_ready', 'no build loop used'] },
+  { id: 'mk-conflict', k: 'guard', x: 280, y: 300, w: 200, h: 56, l: 'mockup conflict', s: ['cannot be built as drawn', 'you pick the way'] },
+  { id: 'mk-build', k: 'agent', x: 520, y: 300, w: 180, h: 56, l: 'plan · tests · build', s: ['approved snapshot', 'is the spec'] },
+  { id: 'mk-ui', k: 'people', diamond: true, cx: 840, cy: 328, hw: 86, hh: 40, l: 'UI review', s: ['sign per screen'] },
+  { id: 'mk-accept', k: 'script', x: 980, y: 300, w: 240, h: 56, l: 'mockup accept-built', s: ['you prefer the built screen'] },
+  { id: 'mk-stale', k: 'guard', x: 40, y: 392, w: 200, h: 48, l: 'stale approval', s: ['answer changed → reconfirm'] },
+  { id: 'mk-dev', k: 'guard', x: 280, y: 392, w: 200, h: 48, l: 'mockup deviation', s: ['fidelity reported, not enforced'] },
+  { id: 'mk-fix', k: 'agent', x: 520, y: 392, w: 180, h: 48, l: 'task add --fix', s: ['verify · review findings'] },
+  { id: 'mk-rebase', k: 'agent', x: 980, y: 392, w: 240, h: 48, l: 'designer updates that screen', s: ['version +1 · sign it again'] },
+];
+M.edges = [
+  { from: 'mk-design', to: 'mk-shown', style: 'emphasis', pts: [[230, 90], [270, 90]] },
+  { from: 'mk-shown', to: 'mk-you', style: 'emphasis', pts: [[480, 90], [524, 90]] },
+  { from: 'mk-you', to: 'mk-reject', style: 'security', pts: [[696, 90], [740, 90]], label: [718, 78, 'change'] },
+  { from: 'mk-reject', to: 'mk-revise', style: 'security', pts: [[960, 90], [1000, 90]] },
+  { from: 'mk-revise', to: 'mk-shown', style: 'emphasis', pts: [[1110, 62], [1110, 36], [375, 36], [375, 62]], label: [760, 36, 'mockup stamp · republish to the same link'] },
+  { from: 'mk-shown', to: 'mk-snap', style: 'dashed', pts: [[430, 118], [430, 158]] },
+  { from: 'mk-reject', to: 'mk-fb', style: 'dashed', pts: [[850, 118], [850, 158]] },
+  { from: 'mk-you', to: 'mk-build', style: 'emphasis', pts: [[610, 134], [610, 300]], label: [610, 190, 'set mock_approved'] },
+  { from: 'mk-build', to: 'mk-change', style: 'security', pts: [[540, 300], [540, 280], [180, 280], [180, 300]], label: [360, 280, 'you change your mind'] },
+  { from: 'mk-change', to: 'mk-shown', style: 'security', pts: [[100, 300], [100, 140], [300, 140], [300, 118]], label: [100, 200, 'back to proposed'] },
+  { from: 'mk-build', to: 'mk-conflict', style: 'security', pts: [[520, 328], [480, 328]] },
+  { from: 'mk-conflict', to: 'mk-change', style: 'security', pts: [[280, 328], [240, 328]] },
+  { from: 'mk-conflict', to: 'mk-dev', pts: [[380, 356], [380, 392]] },
+  { from: 'mk-build', to: 'mk-fix', both: true, pts: [[610, 356], [610, 392]] },
+  { from: 'mk-build', to: 'mk-ui', style: 'emphasis', pts: [[700, 328], [754, 328]] },
+  { from: 'mk-ui', to: 'mk-fix', style: 'security', pts: [[840, 368], [840, 416], [700, 416]], label: [780, 416, 'not OK'] },
+  { from: 'mk-ui', to: 'mk-accept', style: 'emphasis', pts: [[926, 328], [980, 328]] },
+  { from: 'mk-accept', to: 'mk-rebase', pts: [[1100, 356], [1100, 392]] },
+];
+M.legend = { x: 40, y: 500, items: [
+  { kind: 'backend', label: 'Agents' }, { kind: 'messagebus', label: 'factory.py' }, { kind: 'frontend', label: 'You' },
+  { kind: 'security', label: 'Exception path' }, { kind: 'database', label: 'Record' },
+  { edge: 'emphasis', label: 'Moves on' }, { edge: 'security', label: 'Change or conflict' }, { edge: 'dashed', label: 'Writes' },
+] };
+draw(document.getElementById('d-mockup'), M);
+
+/* stage headings above the lanes */
+const flowSvg = document.getElementById('d-flow');
+draw(document.getElementById('d-arch'), A);
+draw(flowSvg, F);
+const head = el('g', { class: 'rg' }, flowSvg);
+stages.forEach((s, i) => {
+  el('text', { x: cx(i), y: 30, 'text-anchor': 'middle', class: 't-dim', 'font-size': 9 }, head).textContent = String(i + 1).padStart(2, '0');
+  el('text', { x: cx(i), y: 46, 'text-anchor': 'middle', class: i === 4 || i === 9 ? 't-cloud' : 't-primary', 'font-size': 10.5, 'font-weight': 600 }, head).textContent = s;
+});
+
+document.querySelectorAll('[data-clear]').forEach((b) => b.addEventListener('click', () => document.getElementById(b.dataset.clear).clear()));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('svg[id^="d-"]').forEach((s) => s.clear && s.clear()); });
+
+/* theme toggle: follows the viewer's theme until clicked */
+const root = document.documentElement;
+const themeLabel = document.getElementById('theme-label');
+const current = () => root.dataset.theme || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+const show = () => { themeLabel.textContent = current() === 'dark' ? 'Light' : 'Dark'; };
+try { const saved = localStorage.getItem('fde-arch-theme'); if (saved === 'light' || saved === 'dark') root.dataset.theme = saved; } catch (_) {}
+show();
+document.getElementById('theme-toggle').addEventListener('click', () => {
+  const next = current() === 'dark' ? 'light' : 'dark';
+  root.dataset.theme = next;
+  try { localStorage.setItem('fde-arch-theme', next); } catch (_) {}
+  show();
+});
+})();
+</script>
+
+</body></html>

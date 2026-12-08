@@ -1,0 +1,14 @@
+{
+  "as_of": "2026-11-03",
+  "note": "USD per million tokens, Anthropic first-party API list prices. Cache read prices are published per model; the haiku cache read price is an estimate (0.1x input). Cache writes are input price x multiplier.",
+  "cache_write_5m_multiplier": 1.25,
+  "cache_write_1h_multiplier": 2.0,
+  "models": {
+    "claude-fable-5-2":  { "input": 8.00, "output": 40.00, "cache_read": 0.20 },
+    "claude-opus-5-5":   { "input": 4.00, "output": 20.00, "cache_read": 0.20 },
+    "claude-sonnet-5-5": { "input": 2.00, "output": 10.00, "cache_read": 0.10 },
+    "claude-haiku-5-5":  { "input": 0.10, "output": 0.50,  "cache_read": 0.01 },
+    "claude-opus-5":     { "input": 5.00, "output": 25.00, "cache_read": 0.50 },
+    "claude-sonnet-5":   { "input": 2.00, "output": 10.00, "cache_read": 0.20 }
+  }
+}
