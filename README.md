@@ -1,6 +1,6 @@
 <h1><img src="docs/images/logo.svg" alt="" width="36" height="36" align="top"> Proofline</h1>
 
-**Every change ships with its proof.** · [proofline-gilt.vercel.app](https://proofline-gilt.vercel.app)
+**Every change ships with its proof.** · [proofline.click](https://proofline.click)
 
 Proofline is a software factory that runs inside Claude Code as a plugin. You give it a requirement, and it
 returns a tested pull request with the evidence that the change works. The requirement can be a chat message,
