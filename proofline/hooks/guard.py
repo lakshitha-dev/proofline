@@ -545,6 +545,34 @@ def in_progress_files(tasks_path: str) -> list[str]:
     return allowed
 
 
+_PLAN_ID = re.compile(r"^(UT|IT|API|E2E|VIS|PBT)-\d+$")
+
+
+def in_progress_test_files(change_dir: str, run: dict) -> list[str]:
+    """The with-task test files the test plan gives to in-progress tasks: a developer writes those tests with the
+    task (1.8.2). Red-phase tests are not listed here and stay frozen. Any problem reading the plan: nothing."""
+    try:
+        with open(os.path.join(change_dir, "tasks.md"), "r", encoding="utf-8") as f:
+            doing = {m.group(2) for m in map(_TASK.match, f) if m and m.group(1) == "~"}
+        if not doing:
+            return []
+        owner = run.get("test_owner") or {}
+        out = []
+        with open(os.path.join(change_dir, "testplan.md"), "r", encoding="utf-8") as f:
+            for line in f:
+                if not line.strip().startswith("|"):
+                    continue
+                cells = [c.strip() for c in line.strip().strip("|").split("|")]
+                if len(cells) < 7 or not _PLAN_ID.match(cells[0]) or cells[2].lower() != "with-task":
+                    continue
+                path = cells[6].strip("`").strip()
+                if path and owner.get(cells[0], cells[4]) in doing and path not in out:
+                    out.append(path)
+        return out
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+
+
 def active_scope(cwd: str):
     """Return (change_name, [allowed globs]) when a factory run (or a SpecClaw change)
     is building with at least one in-progress task; else (None, None)."""
@@ -552,6 +580,8 @@ def active_scope(cwd: str):
     for run in open_runs(cwd):
         if run.get("pipeline") == "full" and run.get("state") == "building" and run.get("change_dir"):
             mine = in_progress_files(os.path.join(cwd, run["change_dir"], "tasks.md"))
+            if mine:
+                mine += in_progress_test_files(os.path.join(cwd, run["change_dir"]), run)
             for tid, bon in (run.get("bestofn") or {}).items():  # each attempt writes only its own copy
                 mine += [f"{WORKTREES}/{tid}-*/{f}" for f in bon.get("files", [])]
             if mine:

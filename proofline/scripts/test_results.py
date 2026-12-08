@@ -187,7 +187,7 @@ def when(c: dict) -> str:
     if c.get("when") in ("task", "wave"):
         return c["when"]
     lv = set(c.get("levels") or [c.get("level", "unit")])
-    return "wave" if lv & WAVE_LEVELS else "task"
+    return "wave" if lv and lv <= WAVE_LEVELS else "task"  # a unit command that also lists api runs at task time
 
 
 def pid_alive(pid: int) -> bool:
@@ -292,12 +292,87 @@ def machine_lock(cwd: str, label: str, max_timeout: int, step: float = 2.0):
                     os.remove(path)
 
 
+def _id_parts(ids: list[str]) -> list[tuple[str, int]]:
+    out = []
+    for i in sorted(set(ids)):
+        m = re.match(r"^([A-Za-z0-9]+)-(\d+)$", i)
+        if m:
+            out.append((m.group(1), int(m.group(2))))
+    return out
+
+
+def ids_re(ids: list[str]) -> str:
+    """A regular expression that finds exactly these ids in a test name, in the forms test_id() reads
+    (UT-1, UT_1, UT 1), and never a longer number (UT-10)."""
+    def any_case(word):
+        return "".join(f"[{ch.upper()}{ch.lower()}]" if ch.isalpha() else ch for ch in word)
+    alt = "|".join(f"{any_case(p)}[-_ ]0*{n}" for p, n in _id_parts(ids))
+    return f"(?<![A-Za-z0-9])({alt})(?![0-9])" if alt else ""
+
+
+def not_ids_re(ids: list[str]) -> str:
+    inner = ids_re(ids)
+    return f"^(?!.*{inner})" if inner else ""
+
+
+def ids_dotnet(ids: list[str]) -> str:
+    """A `dotnet test --filter` expression. It matches by part of the name, so it may select more, never less."""
+    return "|".join(f"{field}~{p}{sep}{n}" for p, n in _id_parts(ids) for sep in ("_", "-")
+                    for field in ("FullyQualifiedName", "DisplayName"))
+
+
+def ids_k(ids: list[str]) -> str:
+    return " or ".join(f"{p}{sep}{n}" for p, n in _id_parts(ids) for sep in ("_", "-"))
+
+
+SELECTION_LIMIT = 6000  # characters; a longer fragment risks the shell's command-line limit
+_FORMS = {"{ids_re}": ids_re, "{not_ids_re}": not_ids_re, "{ids_dotnet}": ids_dotnet, "{ids_k}": ids_k}
+
+
+def selection(c: dict, ids: list[str], skip: list[str]) -> tuple[str, str | None]:
+    """(text to append to the command, what was applied). `select` runs only `ids`; `skip` leaves `skip` out.
+    A command without the template, or with no ids for its levels, runs whole."""
+    if ids and c.get("select"):
+        tpl, use, tag = c["select"], ids, "select"
+    elif skip and c.get("skip"):
+        tpl, use, tag = c["skip"], skip, "skip"
+    else:
+        return "", None
+    for key, form in _FORMS.items():
+        if key in tpl:
+            value = form(use)
+            if not value:
+                return "", None
+            tpl = tpl.replace(key, _quote(value))
+    if len(tpl) > SELECTION_LIMIT:
+        return "", "whole: too long"
+    return tpl, tag
+
+
+def _same(c: dict) -> tuple:
+    """Two commands are the same run when only quotes and spacing of the command text differ. Different levels,
+    environment, report or selection make them different commands."""
+    return (os.path.normpath(c.get("cwd", ".")), " ".join(re.sub(r"[\"']", "", c.get("cmd", "")).split()),
+            tuple(sorted(c.get("levels") or [c.get("level", "unit")])),
+            json.dumps(c.get("env") or {}, sort_keys=True), c.get("report", "junit"), c.get("results", ""),
+            c.get("select", ""), c.get("skip", ""))
+
+
+def duplicates(cmds: list[dict]) -> list[str]:
+    seen, out = set(), []
+    for c in cmds:
+        if _same(c) in seen:
+            out.append(c.get("cmd", "")[:120])
+        seen.add(_same(c))
+    return out
+
+
 def run(cwd: str, levels: list[str] | None = None, cmds: list[dict] | None = None,
         out_root: str | None = None, files: list[str] | dict | None = None,
-        ids: list[str] | dict | None = None) -> dict:
+        ids: list[str] | dict | None = None, skip_ids: list[str] | dict | None = None) -> dict:
     """Run the test commands in `cwd`. `cmds`/`out_root` let best-of-N run the main tree's commands inside
-    a worktree (which has no .factory/ of its own). `files`/`ids` fill a command's {files}/{ids}; a command
-    without them runs whole."""
+    a worktree (which has no .factory/ of its own). `files`/`ids` fill a command's {files}/{ids} and its
+    `select` template; `skip_ids` fill its `skip` template. A command without them runs whole."""
     cmds = load_commands(cwd) if cmds is None else cmds
     if not cmds:
         return {"ok": False, "error": "no test_commands in .factory/config.json (factory.py tests-config)"}
@@ -309,7 +384,7 @@ def run(cwd: str, levels: list[str] | None = None, cmds: list[dict] | None = Non
                       max((int(c.get("timeout", 1800)) for c in chosen), default=1800)) as waited:
         if waited:
             result["waited"] = waited
-        _run_commands(cwd, cmds, levels, out_root, stamp, files or [], ids or [], result)
+        _run_commands(cwd, cmds, levels, out_root, stamp, files or [], ids or [], result, skip_ids or [])
     return result
 
 
@@ -320,11 +395,16 @@ def _for_levels(sel, lv) -> list[str]:
     return list(sel)
 
 
-def _run_commands(cwd, cmds, levels, out_root, stamp, files, ids, result) -> None:
+def _run_commands(cwd, cmds, levels, out_root, stamp, files, ids, result, skip_ids=()) -> None:
+    ran = set()
     for i, c in enumerate(cmds):
         lv = c.get("levels") or [c.get("level", "unit")]
         if levels and not set(lv) & set(levels):
             continue
+        if _same(c) in ran:  # the same command twice proves nothing new
+            result.setdefault("duplicates", []).append(c["cmd"][:120])
+            continue
+        ran.add(_same(c))
         root = out_root or os.path.join(cwd, ".factory", "tmp")
         os.makedirs(root, exist_ok=True)
         # a new, empty folder every time: two runs in the same second must never share reports
@@ -342,6 +422,9 @@ def _run_commands(cwd, cmds, levels, out_root, stamp, files, ids, result) -> Non
         env = dict(os.environ, PROOFLINE_PORT=port, **{k: fill(v) for k, v in (c.get("env") or {}).items()})
         limit = int(c.get("timeout", 1800))
         rec = {"levels": lv, "cmd": c["cmd"], "exit": None, "reports": 0, "tests": 0}
+        extra, applied = selection(c, mine, _for_levels(skip_ids, lv))
+        if applied:
+            rec["selection"] = applied
         pattern = fill(c.get("results", "{out}/*.xml"))
         if not os.path.isabs(pattern):
             pattern = os.path.join(cwd, pattern)
@@ -349,8 +432,8 @@ def _run_commands(cwd, cmds, levels, out_root, stamp, files, ids, result) -> Non
         if moved:
             rec["moved_aside"] = [os.path.relpath(m, cwd).replace("\\", "/") for m in moved]
         started = time.time()
-        rec["exit"], rec["tail"], rec["seconds"] = _exec(fill(c["cmd"]), os.path.join(cwd, c.get("cwd", ".")), env,
-                                                         limit)
+        rec["exit"], rec["tail"], rec["seconds"] = _exec(fill(c["cmd"]) + (f" {extra}" if extra else ""),
+                                                         os.path.join(cwd, c.get("cwd", ".")), env, limit)
         if rec["exit"] == "timeout":
             rec["timeout"] = limit
         for path in sorted(glob.glob(pattern)):

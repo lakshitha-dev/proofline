@@ -9,11 +9,12 @@ enforces the ones marked **(measured)**.
 1. **One behaviour.** A task delivers one thing a user or system can observe, and names the ACs it
    delivers in its title: `(AC-2)`. **(checked: only Kind config/setup/scaffold tasks may name no AC)**
 2. **One non-test file.** Test files don't count. Two files means two tasks joined by a contract.
-   `.factory/config.json` `"task_limits": {"files": 1, "lines": 60}` can change the limit per project.
+   `.factory/config.json` `"task_limits": {"files": 1, "lines": 60, "lines_tolerance": 10}` can change the
+   limits per project.
    **(checked)**
 3. **At most 60 changed lines.** At `task done` the script measures `git diff --numstat` from the commit the
-   task started on, counting new files in full. Over budget is a failed attempt: split the task, never grow
-   it. Kinds `setup`, `config`, `scaffold` and `migration` are exempt. **(measured)**
+   task started on, counting new files in full. Up to 10% over (`lines_tolerance`) is a warning in the run
+   history. More than that is a failed attempt: split the task, never grow it. Kinds `setup`, `config`, `scaffold` and `migration` are exempt. **(measured)**
 4. **A Kind.** One of `domain`, `api`, `ui`, `integration`, `impl`, `migration`, `setup`, `config`,
    `scaffold`, `docs`. **(checked)**
 5. **Contracts.** Every `domain`, `api`, `ui`, `integration` or `impl` task says what it leaves for later

@@ -134,7 +134,8 @@ clock). The Playwright preset passes `--retries=0` so a retry cannot hide it.
 
 ## Frozen tests
 - Red tests and the test plan are frozen at `tests_red`.
-- A task's `with-task` tests are frozen at its `task done`, so a later task cannot weaken them.
+- A task's `with-task` tests are frozen at its `task done`, so a later task cannot weaken them. Give each task
+  its own `with-task` test file: the test plan check refuses a file shared by two tasks.
 - Unfreezing needs a human: `factory.py reopen tests --by <name> --reason "..."`.
 
 ## Quality gates (review)

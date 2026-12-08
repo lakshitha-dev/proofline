@@ -148,7 +148,7 @@ Setup takes four steps:
 | `/proofline:*` commands are missing after an update | Run `/plugin marketplace update proofline`, then restart. |
 
 **Update:** `/plugin marketplace update proofline`, then restart Claude Code. `/plugin` then shows the new
-version (1.8.1). Your `.factory/` settings, runs and lessons carry over.
+version (1.8.2). Your `.factory/` settings, runs and lessons carry over.
 **Uninstall:** `/plugin uninstall proofline@proofline` and `/plugin marketplace remove proofline`. Your
 lessons stay in `~/.claude/proofline/` and in each project's `.factory/`.
 **Try it without installing:** clone the repo and run `claude --plugin-dir <clone>/proofline` for one session.
@@ -210,11 +210,17 @@ Setup detects your stack and proposes the test command, which it runs once you a
 | Python | `F tests-config --preset pytest` |
 | A typecheck or build for tasks with no tests | `F tests-config --check-cmd "npx tsc --noEmit"` |
 
-At `task done` the factory runs only the task's own unit, integration and property tests. Browser tests (api,
-e2e, visual) run once per wave at the checkpoint, which boots the app once for every done task. Put `{files}`
-(the selected test files), `{ids}` (the test ids, joined by `|`) or `{port}` (a free port, also
-`$PROOFLINE_PORT`) in a command to use them; without them a command runs whole. Add `"when": "task"` to a
-command (or `--when task` to `tests-config`) to keep it at task done.
+At `task done` the factory runs only the task's own tests: a preset selects them by id. A command whose levels
+all need a running app (api, e2e, visual) runs once per wave at the checkpoint, which boots the app once for
+every done task and leaves out the tests of tasks not built yet where the runner can exclude by exact id.
+
+- **Your own command:** add `--select "<arguments>"` (run only some tests) and `--skip "<arguments>"` (leave
+  some out) to `tests-config --cmd`. The arguments may use `{ids_re}` and `{not_ids_re}` (regular expressions),
+  `{ids_dotnet}` (a `dotnet test --filter` expression) or `{ids_k}` (a pytest `-k` expression).
+- **Inside a command:** `{files}` (the selected test files), `{ids}` (the test ids, joined by `|`) and `{port}`
+  (a free port, also `$PROOFLINE_PORT`) are filled in the same way.
+- A command with none of these runs whole. `F doctor` lists the commands that run whole at every task.
+- Add `"when": "task"` to a command (or `--when task` to `tests-config`) to keep it at task done.
 
 ### 2. Tell it how to run your app
 

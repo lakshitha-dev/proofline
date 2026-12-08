@@ -263,14 +263,19 @@ NOT_HUMAN = ("claude", "model", "ai", "agent", "assistant", "bot")
 # test commands the factory knows how to read results from ({out} = a fresh results folder)
 TEST_PRESETS = {
     "dotnet": {"levels": ["unit", "integration", "api"], "report": "trx", "results": "{out}/*.trx",
+               "select": "--filter {ids_dotnet}",
                "cmd": "dotnet test {target} --logger \"trx;LogFileName=results.trx\" --results-directory \"{out}\""},
     "playwright": {"levels": ["e2e", "visual"], "report": "junit", "results": "{out}/e2e.xml",
+                   "select": "--grep {ids_re}", "skip": "--grep-invert {ids_re}",
                    "cmd": "npx playwright test --reporter=junit --retries=0", "env": {"PLAYWRIGHT_JUNIT_OUTPUT_NAME": "{out}/e2e.xml"}},
     "vitest": {"levels": ["unit", "integration", "api"], "report": "junit", "results": "{out}/vitest.xml",
+               "select": "-t {ids_re}", "skip": "-t {not_ids_re}",
                "cmd": "npx vitest run --reporter=junit --outputFile=\"{out}/vitest.xml\""},
     "pytest": {"levels": ["unit", "integration", "api"], "report": "junit", "results": "{out}/pytest.xml",
+               "select": "-k {ids_k}",
                "cmd": "python -m pytest -q {target} --junitxml=\"{out}/pytest.xml\""},
     "jest": {"levels": ["unit", "integration", "api"], "report": "junit", "results": "{out}/junit.xml",
+             "select": "-t {ids_re}", "skip": "-t {not_ids_re}",
              "cmd": "npx jest --ci --reporters=default --reporters=jest-junit", "env": {"JEST_JUNIT_OUTPUT_DIR": "{out}"}},
 }
 
@@ -601,9 +606,9 @@ def rel(cwd, p):
     return os.path.relpath(p, cwd).replace("\\", "/")
 
 
-def results_for(args, cwd, run, levels=None):
+def results_for(args, cwd, run, levels=None, skip_ids=None):
     """Use --results when given (CI, tests); otherwise run the configured test commands now."""
-    return results_runs(args, cwd, run, levels, 1)[0]
+    return results_runs(args, cwd, run, levels, 1, skip_ids)[0]
 
 
 DEFAULT_QUALITY = {"flaky_runs": 3, "revert_sample": 2}
@@ -619,7 +624,7 @@ def refuse_fed_results(args) -> None:
             "(hand-written results could be fed in). Drop --results; --results is for CI and the plugin's tests")
 
 
-def results_runs(args, cwd, run, levels=None, n=1) -> list[dict]:
+def results_runs(args, cwd, run, levels=None, n=1, skip_ids=None) -> list[dict]:
     """n runs of the same code, to catch flaky tests. --results a.json[,b.json,...] stands in for CI runs."""
     import test_results
     if getattr(args, "results", None):
@@ -627,7 +632,7 @@ def results_runs(args, cwd, run, levels=None, n=1) -> list[dict]:
         return [read_json(x if os.path.isabs(x) else os.path.join(cwd, x)) for x in args.results.split(",")][:max(n, 1)]
     out = []
     for _ in range(max(n, 1)):
-        res = test_results.run(cwd, levels)
+        res = test_results.run(cwd, levels, skip_ids=skip_ids)
         if not res.get("ok"):
             die(res.get("error", "test run failed"))
         out.append(res)
@@ -1737,6 +1742,13 @@ def cmd_task(args, cwd):
             res, now_rows, deferred = task_results(args, cwd, run, mine)
             ev = test_results.evaluate(res, now_rows, "task", tid)
             save_results(cwd, run, res, f"task-{tid}")
+            others = sorted(x for x, d in tasks.items() if d["mark"] == "~" and x != tid)
+            if others and any(c.get("reports", 0) == 0 and c.get("exit") not in (0, None, "timeout")
+                              for c in res.get("commands", [])):
+                die(f"{tid}: the build did not produce a test report while {', '.join(others)} "
+                    f"{'is' if len(others) == 1 else 'are'} still in progress, so a half-written file of another "
+                    "task may have broken it; run task done again when they have finished. No ladder step was "
+                    "charged")
             errs += ev["errors"]
             extra.update(tests_run=[r["id"] for r in now_rows], deferred=deferred,
                          seconds=round(sum(c.get("seconds") or 0 for c in res.get("commands", [])), 1))
@@ -1804,7 +1816,7 @@ def cmd_task(args, cwd):
         elif args.action in ("pack", "retry"):
             run.setdefault("packs", {})[tid] = {"hash": h, "ts": now()}
         rec = {"ts": now(), "task": tid, "action": args.action, "by": args.by or "factory"}
-        for k in ("scope_warnings", "lines_changed", "commit", "deferred", "seconds", "verified"):
+        for k in ("scope_warnings", "lines_changed", "commit", "deferred", "seconds", "verified", "budget_warning"):
             if extra.get(k) not in (None, []):
                 rec[k] = extra[k]
         if args.action == "done":  # browser tests left for the wave checkpoint (the tracker shows them)
@@ -1878,7 +1890,15 @@ def task_add(args, cwd, path, run, tasks):
         owner_map = fresh.setdefault("test_owner", {})
         for x in tests:
             owner_map[x] = tid
-        fresh["waves"] = (fresh.get("waves") or []) + [[tid]]
+        waves = [list(w) for w in (fresh.get("waves") or [])]
+        fixes, last = fresh["fix_tasks"], (waves[-1] if waves else [])
+        # fixes found together share a wave, and so one checkpoint: no done task among them, no file twice
+        if last and all(x in fixes and x != tid and tasks.get(x, {}).get("mark") != "x"
+                        and fixes[x].get("file") != f for x in last):
+            waves[-1] = last + [tid]
+        else:
+            waves.append([tid])
+        fresh["waves"] = waves
         fresh["history"].append({"ts": now(), "task": tid, "action": "add", "fix": finding})
         write_json(path, fresh)
     out = {"ok": True, "task": tid, "action": "add", "file": f, "acs": acs, "tests": tests,
@@ -2121,8 +2141,12 @@ def cmd_smoke(args, cwd):
             and (cfg.get("test_commands") or getattr(args, "results", None)):
         tasks = checks.parse_tasks(checks.read(cpath(cwd, run, "tasks.md")))["tasks"]
         done = [t for t, d in tasks.items() if d["mark"] == "x"]
-        tr = results_for(args, cwd, run)
         rows = task_rows(cwd, run)
+        later = {}  # tests of tasks not built yet cannot pass: a command with a `skip` template leaves them out
+        for r in rows:
+            if r["task"] not in done:
+                later.setdefault(r["level"], []).append(r["id"])
+        tr = results_for(args, cwd, run, skip_ids=later)
         ev = test_results.evaluate(tr, rows, "wave", done=done)
         save_results(cwd, run, tr, "checkpoint")
         res = {**res, "ok": ev["ok"], "tests": {"checked": len(ev["checked"]), "errors": ev["errors"][:10]},
@@ -2686,6 +2710,22 @@ def cmd_guard_config(args, cwd):
     print(json.dumps(guard_modes(cfg), indent=2))
 
 
+def test_command_warnings(cmds: list[dict]) -> list[str]:
+    """What makes a build slow for no gain: the same command twice, and a task-time command with no selection."""
+    import test_results
+    out = [f"duplicate test command (it runs once; remove one): {c}" for c in test_results.duplicates(cmds)]
+    seen = set()
+    for c in cmds:
+        if test_results._same(c) in seen:
+            continue
+        seen.add(test_results._same(c))
+        cmd = c.get("cmd", "")
+        if test_results.when(c) == "task" and not c.get("select") and "{ids}" not in cmd and "{files}" not in cmd:
+            out.append("runs whole at every task done (tests-config --preset writes a selection, or add --select): "
+                       + cmd[:100])
+    return out
+
+
 def cmd_doctor(args, cwd):
     """What this machine has and lacks for each phase (doctor.py). Exit 1 while a required item is missing."""
     cfg = ui_cfg(cwd) if os.path.isdir(fdir(cwd)) else {}
@@ -2701,10 +2741,14 @@ def cmd_doctor(args, cwd):
         except OSError:
             pass
     modes = guard_modes(project_config(cwd)) if os.path.isdir(fdir(cwd)) else None
+    slow = test_command_warnings(project_config(cwd).get("test_commands") or []) if modes else []
     if args.json:
-        print(json.dumps({"ready": ok, "items": items, **({"guard": modes} if modes else {})}, indent=2))
+        print(json.dumps({"ready": ok, "items": items, **({"guard": modes, "tests": {"warnings": slow}} if modes else {})},
+                         indent=2))
     else:
         print(doctor.table(items))
+        if slow:
+            print("\nTests (factory.py tests-config):\n" + "\n".join(f"  warning: {w}" for w in slow))
         if modes:
             print("\nGuard (factory.py guard-config): " + "; ".join(
                 f"{k} {v['mode']} ({v['set']})" for k, v in modes.items()))
@@ -2837,11 +2881,18 @@ def cmd_tests_config(args, cwd):
     else:
         die("give --preset <name> or --cmd <command>")
     entry["cwd"] = args.dir or "."
+    for key in ("select", "skip"):  # how this command runs only some tests, or leaves some out
+        if getattr(args, key, None) is not None:
+            if getattr(args, key).strip():
+                entry[key] = getattr(args, key).strip()
+            else:
+                entry.pop(key, None)
     if args.when:
         entry["when"] = args.when
     if args.levels and args.preset:
         entry["levels"] = args.levels.split(",")
-    cmds = [c for c in cfg.get("test_commands", []) if not (c.get("cwd") == entry["cwd"] and c.get("cmd") == entry["cmd"])]
+    import test_results
+    cmds = [c for c in cfg.get("test_commands", []) if test_results._same(c) != test_results._same(entry)]
     cmds.append(entry)
     cfg["test_commands"] = cmds
     write_json(cfg_path, cfg)
@@ -3356,6 +3407,8 @@ def main(argv=None):
     s.add_argument("--levels"); s.add_argument("--cmd", dest="command"); s.add_argument("--report"); s.add_argument("--results-glob")
     s.add_argument("--show", action="store_true"); s.add_argument("--when", choices=["task", "wave"])
     s.add_argument("--check-cmd", dest="check_cmd")
+    s.add_argument("--select", help="arguments that run only some tests, e.g. \"--grep {ids_re}\"")
+    s.add_argument("--skip", help="arguments that leave some tests out, e.g. \"--grep-invert {ids_re}\"")
     s = sub.add_parser("doctor"); s.add_argument("--json", action="store_true")
     s = sub.add_parser("guard-config", help="how the guard treats policy checks (scope, orchestrator); a human gate")
     s.add_argument("--scope-mode"); s.add_argument("--orchestrator-mode"); s.add_argument("--by")

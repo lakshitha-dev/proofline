@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.8.2 (8 December 2026)
+
+**Faster builds: a check runs when it can tell you something.** In the pilot build, tests took at least 38% of
+the build time: every finished task ran the whole suite, and every checkpoint ran tests of tasks not built yet.
+No check is removed: every mapped test still has to be in a report and pass, at the task, at the checkpoint
+and at verify.
+
+- **A finished task runs its own tests.**
+  - The presets (`dotnet`, `playwright`, `vitest`, `jest`, `pytest`) now select tests by id at `task done`.
+  - A command can carry `select` and `skip` argument templates (`tests-config --select`, `--skip`) with
+    `{ids_re}`, `{not_ids_re}`, `{ids_dotnet}` or `{ids_k}`.
+  - A selection may run more tests than asked, never fewer. A command without one runs whole, as before.
+- **Cheaper checkpoints.**
+  - A command waits for the checkpoint only when every one of its levels needs a running app. A unit command
+    that also lists `api` now runs at task time.
+  - Tests of tasks not built yet are left out where the runner can exclude by exact id (Playwright, vitest,
+    jest). Tests with no id still run, so a regression in old code is still caught.
+  - The same command listed twice runs once.
+  - Fix tasks found together share one wave, and so one checkpoint.
+- **No refusals for the factory's own reasons.**
+  - The scope guard lets a developer write the `with-task` test files the test plan gives its task.
+  - The test plan check refuses a `with-task` test file shared by two tasks. Such a file is frozen when the
+    first task is done, which blocked the second task in the middle of the build; now it is caught in the plan.
+  - Up to 10% over the line budget is a warning in the run history; more is refused
+    (`"task_limits": {"lines_tolerance": 10}`; `0` restores the old rule).
+  - When the build writes no test report while other tasks are still in progress, `task done` is refused
+    without a ladder step: run it again when they have finished.
+- **`doctor`** warns about a duplicate test command and about a task-time command that runs whole.
+- **Unchanged:** planning, the task critic, the red-test freeze, and every gate.
+
+**Updating to 1.8.2:** run `/plugin marketplace update proofline`, then restart Claude Code.
+- Test commands recorded before 1.8.2 have no selection and still run whole. Between runs, record them again
+  with `factory.py tests-config --preset <name>`; `factory.py doctor` lists the ones that need it.
+- A duplicate command added to work around the old `api` rule can be removed.
+
 ## 1.8.1 (7 December 2026)
 
 **Fewer prompts: the guard asks only for your decisions.** A factory run is meant to go on by itself between

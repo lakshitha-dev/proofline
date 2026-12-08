@@ -41,6 +41,11 @@ argument-hint: "[--harden]"
    - Browser test commands (api, e2e, visual) run once per wave at `F checkpoint`, not at every task. A command
      that can take the selected tests gets `{files}` (the task's test files) or `{ids}` (its test ids, joined by
      `|`) and `{port}` (a free port, also `$PROOFLINE_PORT`).
+   - A preset already selects a task's tests by id. For a command of their own, add `--select "<arguments>"`
+     and, where the tool can exclude by exact name, `--skip "<arguments>"`, using `{ids_re}`, `{not_ids_re}`,
+     `{ids_dotnet}` or `{ids_k}`.
+   - When `F doctor` warns that a command "runs whole at every task done" or is a duplicate, offer to record
+     it again with its preset. Test commands cannot change while a run's tests are frozen: do it between runs.
    - A new project with no code yet skips this step. The test-engineer sets the harness up in the first run.
 5. **Publish the tracker.**
    - `F tracker` writes `.factory/tracker.html`, the project's live Proofline Tracker. It shows setup now, then

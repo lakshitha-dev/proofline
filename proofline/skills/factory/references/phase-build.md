@@ -13,8 +13,10 @@ For each wave from `F status` (`waves`):
    what it uses, the screen to match, library notes and approved lessons.
 3. Dispatch one **proofline:developer** per task, in one message so they run in parallel. Give each only
    its pack path. A pack-only context is the point: the developer does not read the whole spec.
-4. When a developer reports done: `F task done <T>`. The script runs the task's own unit, integration and
-   property tests (only its test files), or `check_cmd` for a task with no tests. Browser tests (api, e2e,
+4. When the wave's developers have all reported: `F task done <T>` for each task. Running it while another
+   developer is still editing can break the shared build; the script then refuses without a ladder step and
+   you run it again once they have finished. The script runs the task's own unit, integration and
+   property tests (only its test files and ids), or `check_cmd` for a task with no tests. Browser tests (api, e2e,
    visual) are listed as `deferred` and run at the next `F checkpoint`, which boots the app once for every
    done task. A developer may run its own browser tests with the project's command before reporting done. When
    a deferred test fails at the checkpoint, the script sets that task back to in progress and adds a failed

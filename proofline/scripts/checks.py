@@ -372,7 +372,7 @@ NO_TEST_KINDS = SETUP_KINDS | {"docs"}  # the only tasks that may be done withou
 KINDS = SETUP_KINDS | {"docs", "migration", "domain", "api", "ui", "integration", "impl", "fix"}  # fix: task add --fix
 CONTRACT_KINDS = {"domain", "api", "ui", "integration", "impl"}
 LINE_EXEMPT_KINDS = SETUP_KINDS | {"migration"}  # scaffolds and tool-made migrations are long by nature
-DEFAULT_LIMITS = {"files": 1, "lines": 60}
+DEFAULT_LIMITS = {"files": 1, "lines": 60, "lines_tolerance": 10}  # tolerance: percent over that only warns
 
 
 def ancestors(tasks: dict, tid: str) -> set:
@@ -527,6 +527,11 @@ TENANT = re.compile(r"\b(?:other|another|second|different) (?:tenant|firm|organi
 PHASES = {"red", "with-task"}
 
 
+def task_order(tid: str):
+    m = re.match(r"^T(\d+)$", tid)
+    return (int(m.group(1)), tid) if m else (10 ** 9, tid)
+
+
 def parse_testplan(text: str) -> list[dict]:
     rows = []
     for line in strip_comments(text).splitlines():
@@ -619,6 +624,14 @@ def check_testplan(path: str, proposal: str, tasks: str | None = None, brief: st
                        and KEYBOARD.search(r["gwt"]) for r in rows):
                 errors.append(f"{sid} has no keyboard test: an e2e row naming {sid} that walks it by keyboard "
                               "(Tab order, visible focus, Enter/Space, Escape closes overlays)")
+    shared = {}  # a with-task file freezes when its first task is done: a second task could never add to it
+    for r in rows:
+        if r["phase"] == "with-task" and r["file"] and r["task"] not in ("-", ""):
+            shared.setdefault(r["file"], set()).add(r["task"])
+    for path_, owners in sorted(shared.items()):
+        if len(owners) > 1:
+            errors.append(f"{path_} holds with-task tests of {', '.join(sorted(owners, key=task_order))}: the file is "
+                          "frozen when the first of them is done, so give each task its own with-task test file")
     red_files = sorted({r["file"] for r in rows if r["phase"] == "red"})
     for r in rows:
         if r["level"] == "property" and not r["id"].startswith("PBT-"):

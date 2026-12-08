@@ -173,8 +173,13 @@ def done_problems(cwd: str, tid: str, task: dict, base: str | None, cfg: dict) -
     if n is None:
         info["budget_warning"] = "line budget not measured (needs git and the commit the task started from)"
     elif n > lim["lines"] and (task["kind"] or "") not in checks.LINE_EXEMPT_KINDS:
-        errs.append(f"{tid} changed {n} lines in {', '.join(files)} (budget {lim['lines']}): the task is "
-                    "too big to build accurately; split it (task split) instead of growing it")
+        tol = max(lim.get("lines_tolerance", 0), 0)
+        if n * 100 > lim["lines"] * (100 + tol):
+            errs.append(f"{tid} changed {n} lines in {', '.join(files)} (budget {lim['lines']}): the task is "
+                        "too big to build accurately; split it (task split) instead of growing it")
+        else:  # a line or two over is not worth a failed attempt; it is still on the record
+            info["budget_warning"] = (f"{tid} changed {n} lines (budget {lim['lines']}, within the {tol}% "
+                                      "tolerance); keep the next task smaller")
     miss = missing_provides(cwd, task)
     if miss:
         errs.append(f"{tid} promised Provides: {', '.join(miss)}, but its file does not define it "
