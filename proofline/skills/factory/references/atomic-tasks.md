@@ -12,6 +12,9 @@ enforces the ones marked **(measured)**.
    `.factory/config.json` `"task_limits": {"files": 1, "lines": 60, "lines_tolerance": 10}` can change the
    limits per project.
    **(checked)**
+   Setup work is the exception: a `config`, `setup`, `scaffold` or `docs` task may list up to four non-test
+   files (`"setup_files": 4`), so "create the project, add it to the solution, reference it" is one task, not
+   three. With more than one file it is under the line budget of rule 3. **(checked, measured)**
 3. **At most 60 changed lines.** At `task done` the script measures `git diff --numstat` from the commit the
    task started on, counting new files in full. Up to 10% over (`lines_tolerance`) is a warning in the run
    history. More than that is a failed attempt: split the task, never grow it. Kinds `setup`, `config`, `scaffold` and `migration` are exempt. **(measured)**
@@ -31,30 +34,55 @@ enforces the ones marked **(measured)**.
    `Notes:` line.
 10. **Critiqued.** The task-critic reviews the whole list in a fresh context before tasks are ready
     (`task-critique.md`, no open P0). **(checked)**
+11. **Path first.** When the change has an endpoint or a screen, the first waves make the path exist from
+    end to end with nothing behind it: one small `api` task registers the route and answers with a typed
+    placeholder, and one small `ui` task mounts the screen shell in the app. Each has its own test (the route
+    answers and refuses a caller who is not signed in; the shell renders). Every later task fills in one
+    behaviour behind that path. In a plan of four waves or more, the first route and the first `ui` task must
+    lie in the first third of the waves. **(checked)**
+
+    Why: a plan that builds every part first and joins them in the last waves cannot run an API or browser
+    test until the end. Wiring defects, and defects in the frozen tests themselves, then show when they cost
+    most. With the path in place, each behaviour's tests pass at the task that builds it.
+
+    When a change truly cannot have an early path, a person accepts the plan with a reason:
+    `set tasks_ready --ack-late-entry --by <name> --reason "<why>"`. `"task_limits": {"entry_by_third": 0}`
+    turns the check off for a project.
 
 ## Format (SpecClaw-compatible)
 ```
-## Wave 1: foundations
-- [ ] `T1` — Create the leave_requests table with tenant policy (AC-1)
+## Wave 1: the path
+- [ ] `T1` — POST /leave is registered and answers 501 with the LeaveResponse shape (AC-1)
+  - Files: src/Leave/LeaveEndpoints.cs
+  - Kind: api
+  - Uses: existing: TenantConnection.Open
+  - Provides: POST /leave
+- [ ] `T2` — The My leave screen is mounted at /leave with its empty state (AC-1)
+  - Files: web/src/leave/LeavePage.tsx
+  - Kind: ui
+  - Provides: component LeavePage
+- [ ] `T3` — Create the leave_requests table with tenant policy (AC-1)
   - Files: db/migrations/0016_leave_requests.sql
   - Kind: migration
 
 ## Wave 2
-- [ ] `T2` — A leave request starts as Pending and rejects an end before its start (AC-1)
+- [ ] `T4` — A leave request starts as Pending and rejects an end before its start (AC-1)
   - Files: src/Leave/LeaveRequest.cs
   - Kind: domain
-  - Depends: T1
+  - Depends: T3
   - Provides: LeaveRequest.Create(employeeId, start, end)
 
 ## Wave 3
-- [ ] `T3` — POST /leave saves a request and returns it as Pending (AC-1)
-  - Files: src/Leave/LeaveEndpoints.cs
+- [ ] `T5` — POST /leave saves a request and returns it as Pending (AC-1)
+  - Files: src/Leave/SubmitLeave.cs
   - Kind: api
-  - Depends: T2
-  - Uses: LeaveRequest.Create, existing: TenantConnection.Open
-  - Provides: POST /leave
+  - Depends: T1, T4
+  - Uses: LeaveRequest.Create, POST /leave
+  - Provides: SubmitLeave.Handle(request)
   - Notes: follow the Flow-style sealed records in src/Crm/Enquiries.cs
 ```
+The API test of "saves a request" is mapped to `T5` and passes when `T5` is done, because the route has been
+there since wave 1.
 Wave headings are for people; the checker computes the real waves from `Depends:`. `Estimate:` is optional
 (if present it must be `small`); the line budget is measured, not estimated.
 

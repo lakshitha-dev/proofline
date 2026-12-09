@@ -710,7 +710,7 @@ def human_gate_decision(cmd: str, agent_type: str):
     """R8: human gates go to the person; hand-fed test results never reach a gate."""
     if human_gate is None:
         if "factory.py" in cmd and re.search(r"\b(?:mock_approved|approved|done|abandoned|approve|reject|retire|"
-                                             r"dismiss|reopen|--ack-flags|--approver)\b", cmd):
+                                             r"dismiss|reopen)\b|--(?:ack-flags|ack-late-entry|approver)\b", cmd):
             return ("deny" if agent_type else "ask"), "factory.py human gate (guard helper missing)", "R8"
         return None
     ops = human_gate.parse_ops(cmd)

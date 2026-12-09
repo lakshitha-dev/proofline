@@ -121,7 +121,7 @@ def _classify(args: list[str]) -> dict:
             skip = False
             continue
         if a.startswith("--"):
-            skip = "=" not in a and a not in ("--ack-flags", "--json", "--distinct", "--show", "--harden",
+            skip = "=" not in a and a not in ("--ack-flags", "--ack-late-entry", "--json", "--distinct", "--show", "--harden",
                                                "--change", "--not-ok", "--open", "--keep", "--fix")
             continue
         pos.append(a)
@@ -151,6 +151,8 @@ def _classify(args: list[str]) -> dict:
         gate = "init:approver"
     if "--ack-flags" in args:
         gate = gate or "ack-flags"
+    if "--ack-late-entry" in args:  # a person accepts a plan that proves itself late
+        gate = gate or "ack-late-entry"
     return {"gate": gate, "by": _flag(args, "--by") or _flag(args, "--approver"), "cwd": _flag(args, "--cwd"),
             "results": "--results" in args or any(a.startswith("--results=") for a in args)}
 

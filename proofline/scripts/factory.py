@@ -52,8 +52,12 @@ Full pipeline (code changes of size M/L), work lives in specs/<NNN-slug>/:
   ui-review sign SCR-n[,SCR-m]|all --by <human> [--not-ok --note N]          human gate after the build;
                                       set done refuses while a screen is unsigned
   set tasks_ready       tasks.md is atomic (1 non-test file, a Kind, Provides/Uses contracts, AC-covered,
-                        acyclic) and task-critique.md (the plan critic) covers every task with no open P0
-  set tests_red         testplan.md covers every AC; red tests fail, old tests pass; freezes the tests;
+                        acyclic), the first route and screen exist within the first third of the waves
+                        (a person may accept a late one: --ack-late-entry --by <human> --reason "<why>"),
+                        and task-critique.md (the plan critic) covers every task with no open P0
+  set tests_red         testplan.md covers every AC and maps each test to a task that can reach what it
+                        tests; page-level locators are counted in the approved mockup (locator-check.json);
+                        red tests fail, old tests pass; freezes the tests;
                         moves to a run branch and commits the spec and the red tests
   task start <T>        deps done, smoke passed after the earlier waves; writes the task's context pack
   task done <T>         mapped tests pass, <=60 changed lines, every Provides defined; one commit per task.
@@ -133,6 +137,7 @@ import learn  # noqa: E402  (local module)
 import doctor  # noqa: E402  (local module)
 import statelock  # noqa: E402  (local module)
 import tracker  # noqa: E402  (local module)
+import locators  # noqa: E402  (local module)
 
 # ----------------------------------------------------------------------------
 # lanes: (lane, weight, keywords). Specialised lanes outweigh the generic
@@ -817,9 +822,12 @@ def gate_full(new, args, cwd, run):
             extra["ui_review"] = rel(cwd, signoff.render_ui_review(cwd, run))
     elif new == "tasks_ready":
         lim = build.limits(project_config(cwd))
-        r = checks.check_tasks(cpath(cwd, run, "tasks.md"), prop, lim["files"])
-        if not r["ok"]:
+        r = checks.check_tasks(cpath(cwd, run, "tasks.md"), prop, lim["files"], bool(lim.get("entry_by_third", 1)),
+                               lim["setup_files"])
+        if r["errors"]:
             die("tasks are not atomic yet: " + "; ".join(r["errors"]), klass=A)
+        if r.get("warnings"):
+            extra["warnings"] = list(r["warnings"])
         tp_rel = f"{run['change_dir']}/tasks.md"
         unchanged = bool((run.get("frozen_hashes") or {}).get(tp_rel)) and \
             (run.get("frozen_hashes") or {}).get(tp_rel) == file_hash(cpath(cwd, run, "tasks.md"))
@@ -828,6 +836,12 @@ def gate_full(new, args, cwd, run):
         if not c["ok"]:
             die("the plan critic has not cleared the tasks: " + "; ".join(c["errors"]), klass=A)
         extra["critique"] = {"p0": c["p0"], "p1": c["p1"]}
+        # tasks that were frozen and have not changed were judged when they were frozen (or before this rule
+        # existed, or were split during the build): a replay does not judge them again
+        if r["late_entry"] and not unchanged:
+            accept_late_entry(args, cwd, run, r["late_entry"])
+        elif not r["late_entry"]:
+            run.pop("late_entry_ack", None)
         run["waves"] = r["waves"]
         if run.get("impact") is not None:
             tk = checks.parse_tasks(checks.read(cpath(cwd, run, "tasks.md")))["tasks"]
@@ -849,7 +863,13 @@ def gate_full(new, args, cwd, run):
         run["frozen"] = sorted(set(run["frozen"]) | {f"{run['change_dir']}/tasks.md"})
     elif new == "tests_red":
         tp = cpath(cwd, run, "testplan.md")
-        r = checks.check_testplan(tp, prop, cpath(cwd, run, "tasks.md"), cpath(cwd, run, "mockup/brief.md"))
+        tp_key = f"{run['change_dir']}/testplan.md"
+        refrozen = bool((run.get("frozen_hashes") or {}).get(tp_key)) and \
+            (run.get("frozen_hashes") or {}).get(tp_key) == file_hash(tp)
+        # a test plan frozen earlier and unchanged (a replay, a resume) cannot be edited: the mapping rule and a
+        # refusing locator check apply when the plan is written, not to a frozen one
+        r = checks.check_testplan(tp, prop, cpath(cwd, run, "tasks.md"), cpath(cwd, run, "mockup/brief.md"),
+                                  map_check=not refrozen)
         if not r["ok"]:
             die("test plan is not complete: " + "; ".join(r["errors"]), klass=A)
         unset = [f"{tool} is installed, so the {gate} gate is required (quality-config --json "
@@ -861,9 +881,18 @@ def gate_full(new, args, cwd, run):
         lint = quality.lint_tests([os.path.join(cwd, f) for f in r["red_files"]])
         if not lint["ok"]:
             die("the red tests need fixing first: " + "; ".join(lint["errors"][:12]), klass=A)
+        plan = checks.parse_testplan(checks.read(tp))
+        if r.get("warnings"):
+            extra["warnings"] = list(r["warnings"])
+        loc_errors, loc = locator_check(args, cwd, run, plan, frozen=refrozen)
+        if loc:
+            extra["locator_check"] = loc
+            run["locator_check"] = {k: v for k, v in loc.items() if k != "warnings"}
+        if loc_errors:
+            die("a locator in the red tests matches more than one element: " + "; ".join(loc_errors[:8]) + ". "
+                + locators.FIX, klass=A)
         runs = results_runs(args, cwd, run, None, quality_cfg(cwd)["flaky_runs"])
         res = runs[0]
-        plan = checks.parse_testplan(checks.read(tp))
         done = {t for t, d in checks.parse_tasks(checks.read(cpath(cwd, run, "tasks.md")))["tasks"].items()
                 if d["mark"] == "x"}  # only after a change request: work the change did not touch
         done |= set(run.get("replay_visual") or [])  # a visual-only replay: its tests still pass, fidelity decides
@@ -923,6 +952,128 @@ def gate_full(new, args, cwd, run):
     if new in ("mock_approved", "tasks_ready", "tests_red"):
         run["frozen_hashes"] = freeze_hashes(cwd, run["frozen"])
     return extra
+
+
+# ---------------------------------------------------------------- path first, and locators before the freeze
+def accept_late_entry(args, cwd, run, late: list[str]) -> None:
+    """The plan's first route or screen comes late. Refuse, unless a person accepts it for a stated reason."""
+    if not getattr(args, "ack_late_entry", False):
+        die("the plan proves itself too late: " + "; ".join(late) + ". Ask the architect for the path tasks; or, "
+            "when this change cannot have an early path, a person accepts it: set tasks_ready --ack-late-entry "
+            "--by <name> --reason \"<why>\"", klass="authoring")
+    reason = (getattr(args, "reason", None) or "").strip()
+    if len(reason) < 8:
+        die("--ack-late-entry needs --reason \"<why this plan cannot have an early path>\" (8 characters or more)")
+    human_ok(cwd, "ack-late-entry", args.by)
+    run["late_entry_ack"] = {"by": args.by, "reason": reason, "ts": now(), "items": late}
+    journal(cwd, run, "note", f"late entry point accepted by {args.by}: {reason} ({'; '.join(late)})"[:JOURNAL_MAX],
+            source="factory")
+
+
+LOCATOR_MODES = ("warn", "refuse", "off")
+
+
+def count_locators(cwd, run, req: dict) -> tuple[dict | None, str | None]:
+    """Run locators.mjs with the project's own Playwright. (counts, None), or (None, why it did not run)."""
+    import shutil
+    import tempfile
+    node = shutil.which("node")
+    if not node:
+        return None, "Node 22+ is not on PATH"
+    here = os.path.dirname(os.path.abspath(__file__))
+    tmp = tempfile.mkdtemp(prefix="proofline-locators-")
+    try:
+        also = sorted({os.path.normpath(os.path.join(cwd, str(c.get("cwd") or ".")))
+                       for c in project_config(cwd).get("test_commands") or [] if isinstance(c, dict)})
+        rq = os.path.join(tmp, "request.json")
+        write_json(rq, req)
+        p = subprocess.run([node, os.path.join(here, "locators.mjs"), "--mockup", approved_mockup(cwd, run),
+                            "--request", rq, "--project", cwd, "--also", ",".join(also)], cwd=cwd,
+                           capture_output=True, text=True, timeout=300, encoding="utf-8", errors="replace")
+        if p.returncode != 0:
+            last = [l for l in (p.stderr or p.stdout or "").strip().splitlines() if l.strip()]
+            return None, (last[-1] if last else f"locators.mjs exited {p.returncode}")[:300]
+        out = json.loads(p.stdout)
+        if not isinstance(out, dict) or not isinstance(out.get("counts") or {}, dict):
+            return None, "locators.mjs printed no counts"
+        return {"counts": out.get("counts") or {}, "notes": [str(n)[:200] for n in out.get("notes") or []][:20]}, None
+    except subprocess.TimeoutExpired:
+        return None, "the locator count did not finish in 300 s"
+    except Exception as e:  # nothing here may stop the gate
+        return None, f"the locator count failed: {e}"[:300]
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def locator_check(args, cwd, run, plan: list[dict], frozen: bool = False) -> tuple[list[str], dict | None]:
+    """Before the red tests freeze: count what each page-level locator matches in the approved mockup.
+    Returns (refusals, summary); summary None when the run has nothing to check. Never raises for a check
+    that could not run: it says so (output, journal, locator-check.json) and the gate goes on."""
+    import checks
+    raw = project_config(cwd).get("locator_check", "warn")
+    mode = "off" if raw is False else str(raw).lower()
+    mode = mode if mode in LOCATOR_MODES else "warn"
+    if mode == "refuse" and frozen:  # frozen tests cannot be edited: report, do not refuse
+        mode = "warn"
+    files = sorted({r["file"] for r in plan if r["level"] in ("e2e", "visual") and r["phase"] == "red" and r["file"]})
+    brief_path = cpath(cwd, run, "mockup/brief.md")
+    from_file = getattr(args, "locators_from", None)
+    if from_file and human_gate.in_claude_code():
+        die("--locators-from is refused inside Claude Code: the locator check counts in a browser itself")
+    if mode == "off" or not run.get("screens") or not files or not os.path.isfile(brief_path):
+        return [], None
+    out_path = cpath(cwd, run, "locator-check.json")
+
+    def not_run(why: str):
+        write_json(out_path, {"ran": False, "why": why, "ts": now()})
+        journal(cwd, run, "note", f"the locator check did not run: {why}", source="factory")
+        return [], {"ran": False, "why": why,
+                    "warnings": [f"the locator check did not run ({why}); ambiguous locators in the red tests "
+                                 "will show only when the screens are built"]}
+
+    try:
+        brief = checks.parse_brief(checks.read(brief_path))
+        records = []
+        for f in files:
+            if os.path.isfile(os.path.join(cwd, f)):
+                records += locators.extract(checks.read(os.path.join(cwd, f)), f)
+        req = locators.request(records, brief)
+    except Exception as e:  # reading must never stop the gate
+        return not_run(f"the tests could not be read: {e}"[:300])
+    if not req["states"]:
+        return not_run("the mockup brief names no state anchors")
+    notes = []
+    if from_file:
+        try:
+            fed = read_json(from_file if os.path.isabs(from_file) else os.path.join(cwd, from_file))
+            counts = fed.get("counts") or {}
+            if not isinstance(counts, dict):
+                raise ValueError("counts must be an object")
+        except (OSError, ValueError, AttributeError) as e:
+            die(f"--locators-from {from_file}: {e}")
+    elif req["locators"]:
+        got, why = count_locators(cwd, run, req)
+        if got is None:
+            return not_run(why)
+        counts, notes = got["counts"], got["notes"]
+    else:
+        counts = {}
+    try:
+        res = locators.judge(records, counts, plan, brief)
+    except Exception as e:
+        return not_run(f"the counts could not be judged: {e}"[:300])
+    write_json(out_path, {"ran": True, "ts": now(), "mode": mode, "states": [s["key"] for s in req["states"]],
+                          "notes": notes, **res})
+    refuse = [locators.message(e) for e in res["ambiguous"]] if mode == "refuse" else []
+    warns = [] if mode == "refuse" else [locators.message(e) + ". " + locators.FIX for e in res["ambiguous"]]
+    warns += [locators.message(e) + " (a screen this test's plan row does not name)"
+              for e in res["ambiguous_elsewhere"]]
+    warns += [f"{e['file']}:{e['line']} {e['locator']} matches nothing in any state of the approved mockup"
+              for e in res["not_found"]]
+    warns += [f"locator check: {n}" for n in notes]
+    return refuse, {"ran": True, "mode": mode, **res["totals"],
+                    "waivers": [{"file": w["file"], "line": w["line"], "reason": w["reason"]} for w in res["waived"]],
+                    "summary": locators.summary_line(res["totals"]), "warnings": warns[:20]}
 
 
 # ---------------------------------------------------------------- effects, not just tool calls
@@ -1936,7 +2087,8 @@ def task_split(args, cwd, path, run, tid, t, tasks, rows, lad):
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(new_text)
         try:
-            chk = checks.check_tasks(tmp, cpath(cwd, run, "proposal.md"), lim["files"])
+            chk = checks.check_tasks(tmp, cpath(cwd, run, "proposal.md"), lim["files"],
+                                     setup_files=lim["setup_files"])
         finally:
             os.remove(tmp)
         errs += chk["errors"]
@@ -3363,6 +3515,10 @@ def main(argv=None):
     s.add_argument("--by"); s.add_argument("--evidence"); s.add_argument("--note"); s.add_argument("--specclaw-change")
     s.add_argument("--url", help="published mockup link (proposed)"); s.add_argument("--results", help="test-results.json to judge instead of running tests")
     s.add_argument("--ack-flags", action="store_true", help="a human accepts injection flags in research/proposal")
+    s.add_argument("--ack-late-entry", action="store_true",
+                   help="tasks_ready: a human accepts a plan whose first route or screen comes late (--by, --reason)")
+    s.add_argument("--reason", help="why, for --ack-late-entry")
+    s.add_argument("--locators-from", help="tests_red: captured locator counts (tests and CI; refused in Claude Code)")
     s = sub.add_parser("pipeline"); s.add_argument("pipeline"); s.add_argument("--run"); s.add_argument("--reason"); s.add_argument("--by")
     s = sub.add_parser("task"); s.add_argument("action", choices=["list", "start", "done", "fail", "pack", "retry", "split",
                                                                   "bestofn", "reset", "rollback", "add"])

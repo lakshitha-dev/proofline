@@ -118,6 +118,18 @@ def evidence_md(cwd: str, run: dict) -> str:
     for pg in q.get("lighthouse") or []:
         lines.append(f"- Lighthouse {pg['url']}: performance {pg.get('performance')}, LCP {pg.get('lcp_ms')} ms, "
                      f"CLS {pg.get('cls')}")
+    lc = run.get("locator_check")
+    if lc:
+        if lc.get("ran"):
+            lines.append(f"- Locator check (red browser tests against the approved mockup): {lc.get('summary', '')}")
+            for w in lc.get("waivers") or []:
+                lines.append(f"  - waived at {w['file']}:{w['line']}: {w['reason']}")
+        else:
+            lines.append(f"- Locator check: did not run ({lc.get('why', 'no reason recorded')})")
+    late = run.get("late_entry_ack")
+    if late:
+        lines.append(f"- Late entry point accepted by {late['by']} on {str(late.get('ts', ''))[:10]}: "
+                     f"{late['reason']} ({'; '.join(late.get('items') or [])})")
     if run.get("screens"):
         uc = run.get("ui_check") or {}
         lines += ["", "## Screens", "", "| Screen | Fidelity (by width) | Inspector FAIL | Signed |",
@@ -185,6 +197,9 @@ def mockup_summary(cwd: str, run: dict) -> dict:
 
 
 # ---------------------------------------------------------------- scorecard across runs
+SIZE_BANDS = ("1-30", "31-60", "61+")  # changed lines in a task
+
+
 def run_metrics(cwd: str, run: dict) -> dict:
     import cost
     stats = run.get("task_stats") or {}
@@ -195,7 +210,14 @@ def run_metrics(cwd: str, run: dict) -> dict:
     usd = cost.summarise(cost.collect(cwd, run["id"]), cost.load_prices())["total_usd"]
     fids = list((uc.get("fidelity") or {}).values())
     lines = [s["lines"] for s in stats.values() if isinstance(s.get("lines"), int)]
+    by_size = {b: [0, 0] for b in SIZE_BANDS}  # band -> [tasks, done at the first try]
+    for s in stats.values():
+        if isinstance(s.get("lines"), int):
+            b = "1-30" if s["lines"] <= 30 else ("31-60" if s["lines"] <= 60 else "61+")
+            by_size[b][0] += 1
+            by_size[b][1] += 1 if s.get("first_try") else 0
     return {
+        "first_try_by_size": by_size if lines else None,
         "run": run["id"], "title": run.get("title", ""), "state": run.get("state"), "pipeline": run.get("pipeline"),
         "tasks": len(stats),
         "first_try": round(sum(1 for s in stats.values() if s.get("first_try")) / len(stats), 3) if stats else None,
@@ -249,6 +271,14 @@ def scorecard_md(card: dict) -> str:
     for m in card["runs"]:
         lines.append("| " + " | ".join("-" if m.get(k) is None else
                                          (f"{m[k]:.0%}" if k == "first_try" else str(m[k])) for k, _ in cols) + " |")
+    sized = [m for m in card["runs"] if m.get("first_try_by_size")]
+    if sized:
+        lines += ["", "## First try by task size (changed lines)", "",
+                  "_Tasks done at the first try, of the tasks of that size. The figure to read before changing "
+                  "the task limits._", "", "| Run | " + " | ".join(SIZE_BANDS) + " |", "| --- |" + " --- |" * len(SIZE_BANDS)]
+        for m in sized:
+            cells = [f"{ok} of {n} ({ok / n:.0%})" if n else "-" for n, ok in (m["first_try_by_size"][b] for b in SIZE_BANDS)]
+            lines.append(f"| {m['run']} | " + " | ".join(cells) + " |")
     if card["trend"]:
         lines += ["", "## Latest run against the earlier average", ""]
         for k, t in card["trend"].items():

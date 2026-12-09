@@ -25,3 +25,13 @@ Run mode of `/proofline:tests`, and step 5 of the full `/proofline:factory` run.
    together with the test harness they need (`playwright.config.*`, `vitest.config.*`, `jest.config.*`,
    `pytest.ini`, `conftest.py`, `e2e/support/`, `tests/support/`, `tests/helpers/`, `package.json` and the
    lockfile). A later edit to the harness shows as scope drift for the reviewer.
+   **Before the tests run, the same gate checks two more things.**
+   - The mapping: each `api` test is mapped to a task that can reach a route and each browser test to a task
+     that can reach a `ui` task. A test mapped where it cannot pass is refused; one task holding most of the
+     API and browser tests is a warning.
+   - The locators: every page-level locator with fixed text is counted in each state of the approved mockup,
+     with the project's own Playwright (`specs/<c>/locator-check.json`). A locator that matches more than one
+     element, or none, is a warning in the output: send the list to the test-engineer and run the gate again,
+     since after the freeze only a person can reopen a test. `"locator_check": "refuse"` in the project
+     config makes a double match stop the gate; `"off"` skips the check. A check that could not run says so
+     and the gate goes on.

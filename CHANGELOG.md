@@ -1,5 +1,72 @@
 # Changelog
 
+## 1.9.1 (9 December 2026)
+
+**Setup work in one task, and the figures to decide task size.** The plan was to raise the 60-line limit to
+about 100. Measured on the pilot build (102 tasks, median 30 changed lines), that would have merged 3 tasks:
+tasks are small because of the one-file rule, not the line limit. What did cost task cycles for nothing was
+setup work: 11 `config` and `docs` tasks of one to three lines each, such as create a project, add it to the
+solution, reference it.
+
+- **A setup task may list several files.** A `config`, `setup`, `scaffold` or `docs` task may list up to four
+  non-test files (`"task_limits": {"setup_files": 4}`; `1` restores the old rule). These tasks have no tests,
+  so no test's accuracy depends on their size. With more than one file the task is under the line budget
+  like any other, so it cannot carry untested code at length.
+- **The plan check points at one-file setup tasks.** Three or more of them in a plan is a warning at
+  `set tasks_ready`, naming them.
+- **The scorecard shows first-try rate by task size** (1-30, 31-60 and over 60 changed lines), run by run.
+- **Unchanged:** one file and 60 lines for code tasks (`domain`, `api`, `ui`, `integration`, `impl`). In the
+  pilot, tasks failed at least once in 5 of 51 (1-30 lines), 8 of 35 (31-45) and 2 of 15 (46-60): too few to
+  say that a bigger task fails more, or that it does not. The limit should change only on the figures of a
+  second run, which the scorecard now gives.
+
+**Updating to 1.9.1:** run `/plugin marketplace update proofline`, then restart Claude Code. Nothing to change
+in a project.
+
+## 1.9.0 (9 December 2026)
+
+**Proof early: the path exists first, and tests are mapped where they can pass.** In the pilot build the API
+and the screen first existed in waves 9 and 10 of 11. About 112 tests were mapped to tasks where they could
+not pass, 59 browser tests waited for one task, and the wiring bugs and the defects in the frozen tests
+showed only at the end: two reopens of the tests by a person and 138 minutes of rework after verify.
+
+- **Path first (rule 11 of the atomic tasks).**
+  - When a change has an endpoint or a screen, the first waves make the path exist with nothing behind it: a
+    small `api` task registers the route with a typed placeholder answer, and a small `ui` task mounts the
+    screen shell. Later tasks fill in one behaviour each.
+  - `set tasks_ready` refuses a plan of four waves or more whose first route or first `ui` task comes after
+    the first third of the waves. The message gives the numbers: "the first route (POST /leave, T58) is in
+    wave 9 of 11; make the path exist by wave 4".
+  - When a change cannot have an early path, a person accepts the plan with a reason:
+    `set tasks_ready --ack-late-entry --by <name> --reason "<why>"`. It is a human gate, recorded in the run,
+    the journal and the evidence pack.
+- **A test is mapped to a task that can reach what it tests.** `set tests_red` refuses an `api` test whose
+  task neither provides a route nor depends on one, and a browser test whose task is not a `ui` task and
+  depends on none. It warns when one task holds more than half of the API and browser tests.
+- **Locators are counted in the approved mockup before the tests are frozen.**
+  - `set tests_red` reads each page-level locator with fixed text from the red browser tests
+    (`page.getByRole`, `getByLabel`, `getByText`, `getByPlaceholder`, `getByTestId`, `getByTitle`,
+    `getByAltText`) and counts its visible matches in every state of the mockup, with the project's own
+    Playwright. The result is saved as `specs/<run>/locator-check.json` and summarised in the evidence pack.
+  - A locator that matches more than once, or nowhere, is a warning in the gate's output.
+    `"locator_check": "refuse"` in `.factory/config.json` makes a double match stop the gate; `"off"` skips
+    the check. A line can be waived with `// locator-ok: <reason>`, which the evidence pack lists.
+  - A check that could not run (no Playwright in the project, no browser, no Node) says so in the output,
+    the journal and the file, and the gate goes on.
+- **Unchanged:** task size (one file, 60 lines), the task critic, the red-test freeze, and every other gate.
+
+**Updating to 1.9.0:** run `/plugin marketplace update proofline`, then restart Claude Code.
+- A run that is already past `tasks_ready` is not judged again for a late path.
+- `"task_limits": {"entry_by_third": 0}` in `.factory/config.json` turns the path check off for a project.
+
+**Known limits of the locator check** (it is new, and reports rather than refuses by default):
+- It reads only calls on `page`. A locator behind a helper or a page object (`panel(page).getByText(...)`),
+  stored in a variable, chained, or built from a variable is counted as "not checked".
+- It can only see what the mockup shows. On the pilot's original red tests it checked 19 locators and found
+  none ambiguous; the two locator defects of that run were one helper-scoped locator and one that matched a
+  second element only in the built app. So this check would not have prevented those two. What moves their
+  discovery forward is the early path: the browser tests run from the first waves, not the last.
+
 ## 1.8.2 (8 December 2026)
 
 **Faster builds: a check runs when it can tell you something.** In the pilot build, tests took at least 38% of

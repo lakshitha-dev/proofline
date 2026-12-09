@@ -1,6 +1,6 @@
 {
   "name": "proofline",
-  "version": "1.8.2",
+  "version": "1.9.1",
   "description": "Proofline, the FDE software factory on Claude Code: requirement -> research (Context7, web) -> proposal with a design-taste mockup for approval -> atomic tasks -> tests written first (unit, integration, Playwright E2E, visual) -> build -> verify -> review, with a deterministic guard, script-enforced gates, a cost ledger and a human-approved learning loop.",
   "author": {
     "name": "FDE programme"

@@ -84,6 +84,12 @@ Preset: `factory.py tests-config --preset playwright --dir web`.
 Rules (from playwright-pro's golden rules):
 - Locate by role and name: `page.getByRole('button', { name: 'Submit request' })`. No CSS or id selectors
   unless nothing else works.
+- A locator you act on must match one element. `getByLabel` and `getByText` match part of a text and ignore
+  case, so `getByLabel('Email')` also matches "Email subject". Prefer a role with a name, add `exact: true`,
+  or scope to the region (`page.getByRole('dialog').getByLabel('Email')`). Before the freeze, `set tests_red`
+  counts each page-level locator with fixed text in every state of the approved mockup and reports the ones
+  that match more than once or nowhere (`locator-check.json`). If the test's own data makes a reported
+  locator unique, say so on its line: `// locator-ok: <reason>`; the evidence pack lists it.
 - Never `waitForTimeout`; use web-first assertions (`await expect(locator).toBeVisible()`). The test lint
   refuses it.
 - One behaviour per test; each test sets up its own data.

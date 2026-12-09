@@ -44,6 +44,11 @@ so the orchestrator can log it and ask the human whether it becomes a lesson.
      regions masked. The baselines freeze when the UI review is signed.
    - Use `with-task` only for unit tests of code that does not exist yet and would not compile; the
      developer writes those inside the task, test first.
+   - **Map each test to the task that makes it pass.** The plan starts with the path (a route that answers,
+     a screen shell), so an API test belongs to the task that builds that behaviour behind the route, and a
+     browser test to the `ui` task (or a task depending on one) that shows it. Do not collect the API and
+     browser tests on the last task. The checker refuses an `api` row whose task cannot reach a route and an
+     `e2e` or `visual` row whose task cannot reach a `ui` task, and warns when one task holds most of them.
 3. Write the red tests themselves. The **test id goes in the test name** (`IT_3_AC_2_…`,
    `test('E2E-4 AC-3: …')`). Black-box first: HTTP calls and the UI by role and name, so tests compile
    and run before the code exists and fail for the right reason (404, missing button), not a crash in
@@ -53,6 +58,10 @@ so the orchestrator can log it and ask the human whether it becomes a lesson.
    (`waitForTimeout`, `time.sleep`, `Thread.Sleep`, `Task.Delay`), and `.only`/`.skip`. Each test sets up its
    own data, so it gives the same result on every run: the gate runs the suite several times and refuses
    any test that changes result (flaky).
+   A locator you act on must match exactly one element: prefer a role with a name, `exact: true`, or a
+   scoped locator, because `getByLabel` and `getByText` match part of a text. `tests_red` counts each
+   page-level locator in the approved mockup and reports those that match twice or nowhere; fix them while
+   the tests can still be edited. After the freeze only a person can reopen them.
 4. If the project has no Playwright Test yet, the orchestrator installs it (with the human's OK) before
    you start; you write `playwright.config.ts` with `channel: 'msedge'`, `retries: 0`,
    `failOnFlakyTests: true` and a `webServer` entry.

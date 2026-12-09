@@ -148,7 +148,7 @@ Setup takes four steps:
 | `/proofline:*` commands are missing after an update | Run `/plugin marketplace update proofline`, then restart. |
 
 **Update:** `/plugin marketplace update proofline`, then restart Claude Code. `/plugin` then shows the new
-version (1.8.2). Your `.factory/` settings, runs and lessons carry over.
+version (1.9.1). Your `.factory/` settings, runs and lessons carry over.
 **Uninstall:** `/plugin uninstall proofline@proofline` and `/plugin marketplace remove proofline`. Your
 lessons stay in `~/.claude/proofline/` and in each project's `.factory/`.
 **Try it without installing:** clone the repo and run `claude --plugin-dir <clone>/proofline` for one session.
@@ -616,6 +616,10 @@ flowchart LR
 | Writes outside the in-progress task's `Files:` are denied for a subagent and warned for the main session (`guard-config` can make them ask, deny or off) | `guard.py` R6 |
 | Untrusted intake text is fenced, scanned, and never gets the ops lane | `factory.py intake` |
 | No proposal without cited, versioned research; no mockup with an inspector FAIL | `checks.py` |
+| Path first: in a plan of four waves or more, the first route and the first screen exist within the first third of the waves, unless a person accepts a late one with a reason | `checks.py tasks`, `set tasks_ready --ack-late-entry --by` |
+| An API or browser test is mapped to a task that can reach the route or the screen it tests | `checks.py testplan` |
+| A code task touches one non-test file; a setup task (`config`, `setup`, `scaffold`, `docs`) up to `setup_files` (4), and then under the line budget | `checks.py tasks`, `task done` |
+| Page-level locators of the red browser tests are counted in the approved mockup before the freeze (reported; `"locator_check": "refuse"` stops the gate on a double match) | `locators.py`, `locators.mjs`, `set tests_red` |
 | Tasks are micro: one behaviour in **one non-test file**, a `Kind:`, AC-covered, no cycles or wave collisions | `checks.py tasks` |
 | One-file tasks connect through contracts: each `Provides:` has one owner, each `Uses:` resolves to a task it depends on (or `existing:`), and the provided symbol exists at done | `checks.py tasks`, `task done` |
 | A fresh-context plan critic reviews every task; an open P0 or a critique older than tasks.md stops `tasks_ready` | `checks.py critique` |
@@ -741,6 +745,9 @@ terminal, then resume.
 
 ## Known gaps (stated, not hidden)
 
+- **The locator check sees only what the mockup shows and only calls on `page`.** A locator behind a helper
+  or a page object, stored in a variable or chained is reported as not checked. An element that exists
+  only in the built app cannot be counted. It reports by default and does not refuse.
 - **The hooks call `python`.** A machine with only `python3` on PATH (common on macOS and Linux) runs no
   guard until `python` resolves; `factory.py doctor` reports it with the fix. There is no launcher yet.
 - **Standalone phases have no human gates.** A `/proofline:propose` or `/proofline:review` with no run open

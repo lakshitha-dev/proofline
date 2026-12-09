@@ -372,7 +372,11 @@ NO_TEST_KINDS = SETUP_KINDS | {"docs"}  # the only tasks that may be done withou
 KINDS = SETUP_KINDS | {"docs", "migration", "domain", "api", "ui", "integration", "impl", "fix"}  # fix: task add --fix
 CONTRACT_KINDS = {"domain", "api", "ui", "integration", "impl"}
 LINE_EXEMPT_KINDS = SETUP_KINDS | {"migration"}  # scaffolds and tool-made migrations are long by nature
-DEFAULT_LIMITS = {"files": 1, "lines": 60, "lines_tolerance": 10}  # tolerance: percent over that only warns
+# tolerance: percent over that only warns; entry_by_third: 1 checks that the path exists early (0: off);
+# setup_files: how many non-test files one config/setup/scaffold/docs task may list (it has no tests to blur)
+DEFAULT_LIMITS = {"files": 1, "lines": 60, "lines_tolerance": 10, "entry_by_third": 1, "setup_files": 4}
+ROUTE = re.compile(r"^\s*(?:existing\s*:\s*)?(GET|POST|PUT|PATCH|DELETE)\s+/", re.IGNORECASE)
+ENTRY_MIN_WAVES = 4  # shorter plans have no "late"
 
 
 def ancestors(tasks: dict, tid: str) -> set:
@@ -384,6 +388,51 @@ def ancestors(tasks: dict, tid: str) -> set:
         seen.add(d)
         todo += tasks[d]["depends"]
     return seen
+
+
+def route_items(task: dict) -> list[str]:
+    """The Provides items that are routes (`POST /leave`)."""
+    return [x for x in task.get("provides", []) if ROUTE.match(x)]
+
+
+def _live(tasks: dict) -> dict:
+    return {k: v for k, v in tasks.items() if v.get("mark") != "-"}
+
+
+def reaches_route(tasks: dict, tid: str) -> bool:
+    """The task, or a task it depends on, provides a route or uses one that already exists."""
+    for t in [tid, *ancestors(tasks, tid)]:
+        d = tasks.get(t) or {}
+        if route_items(d) or any(is_existing(u) and ROUTE.match(u) for u in d.get("uses", [])):
+            return True
+    return False
+
+
+def reaches_ui(tasks: dict, tid: str) -> bool:
+    """The task, or a task it depends on, is a ui task."""
+    return any((tasks.get(t) or {}).get("kind") == "ui" for t in [tid, *ancestors(tasks, tid)])
+
+
+def late_entry(tasks: dict, w: list[list[str]]) -> list[str]:
+    """Path first: the first route and the first screen exist within the first third of the waves, so API and
+    browser tests can pass at the task that builds each behaviour, not at the end."""
+    n = len(w)
+    if n < ENTRY_MIN_WAVES:
+        return []
+    limit = -(-n // 3)
+    out = []
+    for label, hit in (("route", lambda t: bool(route_items(tasks[t])) and tasks[t].get("kind") in CONTRACT_KINDS),
+                       ("screen", lambda t: tasks[t].get("kind") == "ui")):
+        first = next(((i + 1, t) for i, wave in enumerate(w) for t in wave if hit(t)), None)
+        if first and first[0] > limit:
+            what = (f"route ({contract_key(route_items(tasks[first[1]])[0])}, {first[1]})" if label == "route"
+                    else f"screen ({first[1]}, Kind: ui)")
+            fix = ("a small api task that registers the route with a typed placeholder answer" if label == "route"
+                   else "a small ui task that mounts the screen shell")
+            out.append(f"the first {what} is in wave {first[0]} of {n}; make the path exist by wave {limit}: "
+                       f"{fix}, so later tasks fill in one behaviour each and their tests can pass when they are "
+                       "built")
+    return out
 
 
 def waves(tasks: dict) -> tuple[list[list[str]], list[str]]:
@@ -403,8 +452,11 @@ def waves(tasks: dict) -> tuple[list[list[str]], list[str]]:
     return out, []
 
 
-def check_tasks(path: str, proposal: str | None = None, max_files: int = DEFAULT_LIMITS["files"]) -> dict:
+def check_tasks(path: str, proposal: str | None = None, max_files: int = DEFAULT_LIMITS["files"],
+                entry_check: bool = False, setup_files: int = DEFAULT_LIMITS["setup_files"]) -> dict:
     errors = []
+    setup_files = max(setup_files, max_files)
+    alone = []  # one-file setup tasks: several of them may be one task
     if not os.path.isfile(path):
         return {"ok": False, "errors": [f"missing {path}"]}
     pt = parse_tasks(read(path))
@@ -420,7 +472,13 @@ def check_tasks(path: str, proposal: str | None = None, max_files: int = DEFAULT
         if not t["files"]:
             errors.append(f"{tid} has no Files: line")
         code_files = [f for f in t["files"] if not is_test_file(f)]
-        if len(code_files) > max_files:
+        if (t["kind"] or "") in NO_TEST_KINDS:  # no tests depend on its size, so it may hold a few files
+            if len(code_files) > setup_files:
+                errors.append(f"{tid} touches {len(code_files)} non-test files (max {setup_files} for a Kind: "
+                              f"{t['kind']} task): split it")
+            elif len(code_files) == 1:
+                alone.append(tid)
+        elif len(code_files) > max_files:
             errors.append(f"{tid} touches {len(code_files)} non-test files (max {max_files}): split it into "
                           f"one task per file, joined by Provides/Uses")
         if t["estimate"] is not None and t["estimate"] != "small":
@@ -479,7 +537,14 @@ def check_tasks(path: str, proposal: str | None = None, max_files: int = DEFAULT
             errors.append(f"{a} is not covered by any task")
         for a in sorted(task_acs - acs):
             errors.append(f"a task names {a}, which is not in the proposal")
-    return {"ok": not errors, "errors": errors, "tasks": len(tasks), "waves": w}
+    late = late_entry(tasks, w) if entry_check and not cycle else []
+    warnings = []
+    if len(alone) >= 3 and setup_files > 1:
+        warnings.append(f"{', '.join(alone)} are one-file setup tasks; each is a full task cycle for a line or two. "
+                        f"Combine those that belong together (a setup task may list up to {setup_files} files)")
+    # late entry is its own list: a person may accept it (set tasks_ready --ack-late-entry), never the errors
+    return {"ok": not errors and not late, "errors": errors, "late_entry": late, "warnings": warnings,
+            "tasks": len(tasks), "waves": w}
 
 
 # ---------------------------------------------------------------- task critique (plan critic)
@@ -550,7 +615,8 @@ def checks_key(item: str) -> str:
     return contract_key(item)
 
 
-def check_testplan(path: str, proposal: str, tasks: str | None = None, brief: str | None = None) -> dict:
+def check_testplan(path: str, proposal: str, tasks: str | None = None, brief: str | None = None,
+                   map_check: bool = True) -> dict:
     errors = []
     if not os.path.isfile(path):
         return {"ok": False, "errors": [f"missing {path}"]}
@@ -593,8 +659,7 @@ def check_testplan(path: str, proposal: str, tasks: str | None = None, brief: st
     if tasks and os.path.isfile(tasks):  # every endpoint is tested signed out, with the wrong role, other tenant
         tenanted = bool(re.search(r"\btenant", read(proposal), re.I))
         for tid, t in parse_tasks(read(tasks))["tasks"].items():
-            routes = [x for x in t["provides"] if re.match(r"^\s*(GET|POST|PUT|PATCH|DELETE)\s+/", x, re.I)
-                      and not re.search(r"\(public\)", x, re.I)]
+            routes = [x for x in route_items(t) if not re.search(r"\(public\)", x, re.I)]
             if t["kind"] != "api" or not routes or t["mark"] == "-":
                 continue
             mine = [r for r in rows if r["task"] == tid]
@@ -624,6 +689,39 @@ def check_testplan(path: str, proposal: str, tasks: str | None = None, brief: st
                        and KEYBOARD.search(r["gwt"]) for r in rows):
                 errors.append(f"{sid} has no keyboard test: an e2e row naming {sid} that walks it by keyboard "
                               "(Tab order, visible focus, Enter/Space, Escape closes overlays)")
+    warnings = []
+    if map_check and tasks and os.path.isfile(tasks):  # a test is mapped to a task where it can pass
+        live = _live(parse_tasks(read(tasks))["tasks"])
+        order = sorted(live, key=task_order)
+        has_route = any(route_items(t) for t in live.values())
+        has_ui = any(t["kind"] == "ui" for t in live.values())
+
+        def would_do(tid, ok):
+            after = [t for t in order if ok(live, t) and tid in ancestors(live, t)]
+            pick = after or [t for t in order if ok(live, t)]
+            return pick[0] if pick else None
+
+        for r in rows:
+            tid = r["task"]
+            if tid not in live:
+                continue
+            if r["level"] == "api" and has_route and not reaches_route(live, tid):
+                errors.append(f"{r['id']} is an api test mapped to {tid}, which provides no route and depends on "
+                              f"none, so it cannot pass when {tid} is done: map it to a task that can reach the "
+                              f"route (e.g. {would_do(tid, reaches_route)})")
+            elif r["level"] in ("e2e", "visual") and has_ui and not reaches_ui(live, tid):
+                errors.append(f"{r['id']} is a browser test mapped to {tid}, which is not a ui task and depends on "
+                              f"none, so it cannot pass when {tid} is done: map it to a task that can reach the "
+                              f"screen (e.g. {would_do(tid, reaches_ui)})")
+        late_rows = [r for r in rows if r["level"] in ("api", "e2e", "visual") and r["task"] in live]
+        held: dict[str, int] = {}
+        for r in late_rows:
+            held[r["task"]] = held.get(r["task"], 0) + 1
+        for tid, n in sorted(held.items(), key=lambda x: task_order(x[0])):
+            if n >= 10 and n * 2 > len(late_rows):
+                warnings.append(f"{tid} holds {n} of the {len(late_rows)} api and browser tests: everything is "
+                                "joined in one task, so a defect in any of them shows only there. Split the "
+                                "behaviours across tasks behind an early path")
     shared = {}  # a with-task file freezes when its first task is done: a second task could never add to it
     for r in rows:
         if r["phase"] == "with-task" and r["file"] and r["task"] not in ("-", ""):
@@ -636,7 +734,7 @@ def check_testplan(path: str, proposal: str, tasks: str | None = None, brief: st
     for r in rows:
         if r["level"] == "property" and not r["id"].startswith("PBT-"):
             errors.append(f"{r['id']} is a property test: give it a PBT-n id")
-    return {"ok": not errors, "errors": errors, "tests": len(rows),
+    return {"ok": not errors, "errors": errors, "warnings": warnings, "tests": len(rows),
             "red": [r["id"] for r in rows if r["phase"] == "red"], "red_files": red_files,
             "levels": sorted({r["level"] for r in rows})}
 
@@ -648,6 +746,9 @@ def main(argv=None):
     s = sub.add_parser("proposal"); s.add_argument("path"); s.add_argument("--mockup"); s.add_argument("--mockup-report")
     s = sub.add_parser("brief"); s.add_argument("path"); s.add_argument("--proposal", required=True); s.add_argument("--mockup")
     s = sub.add_parser("tasks"); s.add_argument("path"); s.add_argument("--proposal"); s.add_argument("--max-files", type=int, default=DEFAULT_LIMITS["files"])
+    s.add_argument("--setup-files", type=int, default=DEFAULT_LIMITS["setup_files"])
+    s.add_argument("--no-entry-check", action="store_true", help="skip the path-first check (first route and "
+                   "screen within the first third of the waves)")
     s = sub.add_parser("critique"); s.add_argument("path"); s.add_argument("--tasks", required=True)
     s = sub.add_parser("testplan"); s.add_argument("path"); s.add_argument("--proposal", required=True); s.add_argument("--tasks")
     s.add_argument("--brief", help="mockup/brief.md: every STATE and screen needs its test")
@@ -659,7 +760,7 @@ def main(argv=None):
     elif a.cmd == "brief":
         r = check_brief(a.path, a.proposal, a.mockup)
     elif a.cmd == "tasks":
-        r = check_tasks(a.path, a.proposal, a.max_files)
+        r = check_tasks(a.path, a.proposal, a.max_files, not a.no_entry_check, a.setup_files)
     elif a.cmd == "critique":
         r = check_critique(a.path, a.tasks)
     else:
