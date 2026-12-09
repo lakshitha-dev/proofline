@@ -12,6 +12,9 @@ enforces the ones marked **(measured)**.
    `.factory/config.json` `"task_limits": {"files": 1, "lines": 60, "lines_tolerance": 10}` can change the
    limits per project.
    **(checked)**
+   Setup work is the exception: a `config`, `setup`, `scaffold` or `docs` task may list up to four non-test
+   files (`"setup_files": 4`), so "create the project, add it to the solution, reference it" is one task, not
+   three. With more than one file it is under the line budget of rule 3. **(checked, measured)**
 3. **At most 60 changed lines.** At `task done` the script measures `git diff --numstat` from the commit the
    task started on, counting new files in full. Up to 10% over (`lines_tolerance`) is a warning in the run
    history. More than that is a failed attempt: split the task, never grow it. Kinds `setup`, `config`, `scaffold` and `migration` are exempt. **(measured)**

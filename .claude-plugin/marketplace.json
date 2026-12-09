@@ -5,7 +5,7 @@
     {
       "name": "proofline",
       "source": "./proofline",
-      "version": "1.9.0",
+      "version": "1.9.1",
       "description": "Proofline, the FDE software factory: requirement to tested pull request through research, a mockup you approve, atomic tasks, tests first and review, with a deterministic guard, human-only gates, a cost ledger and a human-approved learning loop."
     }
   ]

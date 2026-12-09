@@ -822,9 +822,12 @@ def gate_full(new, args, cwd, run):
             extra["ui_review"] = rel(cwd, signoff.render_ui_review(cwd, run))
     elif new == "tasks_ready":
         lim = build.limits(project_config(cwd))
-        r = checks.check_tasks(cpath(cwd, run, "tasks.md"), prop, lim["files"], bool(lim.get("entry_by_third", 1)))
+        r = checks.check_tasks(cpath(cwd, run, "tasks.md"), prop, lim["files"], bool(lim.get("entry_by_third", 1)),
+                               lim["setup_files"])
         if r["errors"]:
             die("tasks are not atomic yet: " + "; ".join(r["errors"]), klass=A)
+        if r.get("warnings"):
+            extra["warnings"] = list(r["warnings"])
         tp_rel = f"{run['change_dir']}/tasks.md"
         unchanged = bool((run.get("frozen_hashes") or {}).get(tp_rel)) and \
             (run.get("frozen_hashes") or {}).get(tp_rel) == file_hash(cpath(cwd, run, "tasks.md"))
@@ -2084,7 +2087,8 @@ def task_split(args, cwd, path, run, tid, t, tasks, rows, lad):
         with open(tmp, "w", encoding="utf-8", newline="\n") as f:
             f.write(new_text)
         try:
-            chk = checks.check_tasks(tmp, cpath(cwd, run, "proposal.md"), lim["files"])
+            chk = checks.check_tasks(tmp, cpath(cwd, run, "proposal.md"), lim["files"],
+                                     setup_files=lim["setup_files"])
         finally:
             os.remove(tmp)
         errs += chk["errors"]
