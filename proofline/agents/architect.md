@@ -65,8 +65,6 @@ Follow `${CLAUDE_PLUGIN_ROOT}/skills/factory/references/atomic-tasks.md`. In sho
 - `Depends:` for real order; a Use must come from a task this one depends on. Tasks in the same wave must
   not touch the same file.
 - Reuse existing code: `Uses: existing: Name` or a `Notes:` line.
-- Put setup steps that belong together in one setup task: a `config`, `setup`, `scaffold` or `docs` task may
-  list up to four files (create a project, add it to the solution, reference it). Code tasks keep one file.
 - **Path first.** When the change has an endpoint or a screen, put two small tasks in the first wave: an
   `api` task that registers the route and answers with a typed placeholder, and a `ui` task that mounts the
   screen shell. Each later task fills in one behaviour behind that path, so its API or browser test can pass

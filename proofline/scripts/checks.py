@@ -372,9 +372,8 @@ NO_TEST_KINDS = SETUP_KINDS | {"docs"}  # the only tasks that may be done withou
 KINDS = SETUP_KINDS | {"docs", "migration", "domain", "api", "ui", "integration", "impl", "fix"}  # fix: task add --fix
 CONTRACT_KINDS = {"domain", "api", "ui", "integration", "impl"}
 LINE_EXEMPT_KINDS = SETUP_KINDS | {"migration"}  # scaffolds and tool-made migrations are long by nature
-# tolerance: percent over that only warns; entry_by_third: 1 checks that the path exists early (0: off);
-# setup_files: how many non-test files one config/setup/scaffold/docs task may list (it has no tests to blur)
-DEFAULT_LIMITS = {"files": 1, "lines": 60, "lines_tolerance": 10, "entry_by_third": 1, "setup_files": 4}
+# tolerance: percent over that only warns; entry_by_third: 1 checks that the path exists early (0: off)
+DEFAULT_LIMITS = {"files": 1, "lines": 60, "lines_tolerance": 10, "entry_by_third": 1}
 ROUTE = re.compile(r"^\s*(?:existing\s*:\s*)?(GET|POST|PUT|PATCH|DELETE)\s+/", re.IGNORECASE)
 ENTRY_MIN_WAVES = 4  # shorter plans have no "late"
 
@@ -453,10 +452,8 @@ def waves(tasks: dict) -> tuple[list[list[str]], list[str]]:
 
 
 def check_tasks(path: str, proposal: str | None = None, max_files: int = DEFAULT_LIMITS["files"],
-                entry_check: bool = False, setup_files: int = DEFAULT_LIMITS["setup_files"]) -> dict:
+                entry_check: bool = False) -> dict:
     errors = []
-    setup_files = max(setup_files, max_files)
-    alone = []  # one-file setup tasks: several of them may be one task
     if not os.path.isfile(path):
         return {"ok": False, "errors": [f"missing {path}"]}
     pt = parse_tasks(read(path))
@@ -472,13 +469,7 @@ def check_tasks(path: str, proposal: str | None = None, max_files: int = DEFAULT
         if not t["files"]:
             errors.append(f"{tid} has no Files: line")
         code_files = [f for f in t["files"] if not is_test_file(f)]
-        if (t["kind"] or "") in NO_TEST_KINDS:  # no tests depend on its size, so it may hold a few files
-            if len(code_files) > setup_files:
-                errors.append(f"{tid} touches {len(code_files)} non-test files (max {setup_files} for a Kind: "
-                              f"{t['kind']} task): split it")
-            elif len(code_files) == 1:
-                alone.append(tid)
-        elif len(code_files) > max_files:
+        if len(code_files) > max_files:
             errors.append(f"{tid} touches {len(code_files)} non-test files (max {max_files}): split it into "
                           f"one task per file, joined by Provides/Uses")
         if t["estimate"] is not None and t["estimate"] != "small":
@@ -538,13 +529,8 @@ def check_tasks(path: str, proposal: str | None = None, max_files: int = DEFAULT
         for a in sorted(task_acs - acs):
             errors.append(f"a task names {a}, which is not in the proposal")
     late = late_entry(tasks, w) if entry_check and not cycle else []
-    warnings = []
-    if len(alone) >= 3 and setup_files > 1:
-        warnings.append(f"{', '.join(alone)} are one-file setup tasks; each is a full task cycle for a line or two. "
-                        f"Combine those that belong together (a setup task may list up to {setup_files} files)")
     # late entry is its own list: a person may accept it (set tasks_ready --ack-late-entry), never the errors
-    return {"ok": not errors and not late, "errors": errors, "late_entry": late, "warnings": warnings,
-            "tasks": len(tasks), "waves": w}
+    return {"ok": not errors and not late, "errors": errors, "late_entry": late, "tasks": len(tasks), "waves": w}
 
 
 # ---------------------------------------------------------------- task critique (plan critic)
@@ -746,7 +732,6 @@ def main(argv=None):
     s = sub.add_parser("proposal"); s.add_argument("path"); s.add_argument("--mockup"); s.add_argument("--mockup-report")
     s = sub.add_parser("brief"); s.add_argument("path"); s.add_argument("--proposal", required=True); s.add_argument("--mockup")
     s = sub.add_parser("tasks"); s.add_argument("path"); s.add_argument("--proposal"); s.add_argument("--max-files", type=int, default=DEFAULT_LIMITS["files"])
-    s.add_argument("--setup-files", type=int, default=DEFAULT_LIMITS["setup_files"])
     s.add_argument("--no-entry-check", action="store_true", help="skip the path-first check (first route and "
                    "screen within the first third of the waves)")
     s = sub.add_parser("critique"); s.add_argument("path"); s.add_argument("--tasks", required=True)
@@ -760,7 +745,7 @@ def main(argv=None):
     elif a.cmd == "brief":
         r = check_brief(a.path, a.proposal, a.mockup)
     elif a.cmd == "tasks":
-        r = check_tasks(a.path, a.proposal, a.max_files, not a.no_entry_check, a.setup_files)
+        r = check_tasks(a.path, a.proposal, a.max_files, not a.no_entry_check)
     elif a.cmd == "critique":
         r = check_critique(a.path, a.tasks)
     else:
