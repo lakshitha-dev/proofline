@@ -1,0 +1,86 @@
+# Proofline documentation site.
+# Built by GitHub Pages from the /docs folder of the public repo (lakshitha-dev/proofline), branch main.
+# No workflow and no Node: GitHub Pages runs Jekyll with the Just the Docs theme as a remote theme.
+
+title: Proofline
+description: >-
+  Documentation for Proofline, a software factory that runs inside Claude Code as a plugin.
+  It takes a requirement to a tested pull request, with the evidence that the change works.
+url: "https://lakshitha-dev.github.io"
+baseurl: "/proofline"
+
+remote_theme: just-the-docs/just-the-docs@v0.12.0
+plugins:
+  - jekyll-remote-theme
+  - jekyll-include-cache
+  - jekyll-seo-tag
+
+permalink: pretty
+
+# Every page uses the theme's default layout unless it says otherwise.
+defaults:
+  - scope:
+      path: ""
+      type: "pages"
+    values:
+      layout: "default"
+
+# Files that are in docs/ but are not part of the site. The publish script already keeps
+# internal notes out of the public repo; this list is the second line.
+exclude:
+  - "audit-*.md"
+  - internal/
+  - Gemfile
+  - Gemfile.lock
+  - vendor/
+  - node_modules/
+  - .jekyll-cache/
+  - .sass-cache/
+  - README.md
+
+search_enabled: true
+search:
+  heading_level: 2
+  previews: 3
+  preview_words_before: 5
+  preview_words_after: 10
+  tokenizer_separator: /[\s/]+/
+  rel_url: true
+  button: false
+  focus_shortcut_key: "k"
+
+enable_copy_code_button: true
+heading_anchors: true
+
+# Diagrams written as ```mermaid code blocks.
+mermaid:
+  version: "10.9.1"
+
+aux_links:
+  "Proofline on GitHub":
+    - "https://github.com/lakshitha-dev/proofline"
+  "proofline.click":
+    - "https://proofline.click"
+aux_links_new_tab: true
+
+nav_enabled: true
+nav_sort: case_insensitive
+
+back_to_top: true
+back_to_top_text: "Back to top"
+
+callouts:
+  note:
+    title: Note
+    color: purple
+  important:
+    title: Important
+    color: blue
+  warning:
+    title: Warning
+    color: red
+
+kramdown:
+  syntax_highlighter_opts:
+    block:
+      line_numbers: false
