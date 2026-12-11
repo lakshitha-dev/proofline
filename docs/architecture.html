@@ -143,9 +143,9 @@ footer { margin-top: 56px; font: 12px/1.5 var(--mono); color: var(--text-dim); }
 <div class="page">
   <header class="top">
     <div>
-      <p class="eyebrow">Proofline 1.7 · architecture</p>
+      <p class="eyebrow">Proofline 1.9.1 · architecture</p>
       <h1>Proofline</h1>
-      <p class="lede"><strong>Every change ships with its proof.</strong> Proofline is the FDE software factory. One requirement in, a tested pull request out. Claude does the work in <strong>role agents</strong>, Python scripts <strong>decide when work may move on</strong>, and you decide twice: when you approve the mockup and when you open the pull request. Work is cut into one-file tasks that must turn named tests green, tests must prove something before they count, built screens are scored against the approved mockup, and every pull request carries an evidence pack. When something goes wrong, the factory fixes it, drafts a lesson, and adds it only after you approve. Every approval reaches you as Claude Code's own permission prompt, so a model cannot approve on your behalf.</p>
+      <p class="lede"><strong>Every change ships with its proof.</strong> Proofline is a software factory that runs inside Claude Code as a plugin. One requirement in, a tested pull request out. Claude does the work in <strong>role agents</strong>, Python scripts <strong>decide when work may move on</strong>, and you decide twice: when you approve the mockup and when you open the pull request. Work is cut into one-file tasks that must turn named tests green, tests must prove something before they count, built screens are scored against the approved mockup, and every pull request carries an evidence pack. When something goes wrong, the factory fixes it, drafts a lesson, and adds it only after you approve. Every approval reaches you as Claude Code's own permission prompt, so a model cannot approve on your behalf.</p>
     </div>
     <button class="toggle" id="theme-toggle" type="button" aria-label="Switch colour theme">◐ <span id="theme-label">Light</span></button>
   </header>
@@ -285,8 +285,8 @@ footer { margin-top: 56px; font: 12px/1.5 var(--mono); color: var(--text-dim); }
   </section>
 
   <section aria-labelledby="h-new">
-    <h2 id="h-new"><span class="n">08</span>What 1.2 to 1.5 added</h2>
-    <p>Four releases, each checked by a script rather than a prompt: smaller tasks so each one is right the first time, tests that have to prove something, screens held to the approved mockup, and proof you can see.</p>
+    <h2 id="h-new"><span class="n">08</span>What 1.2 to 1.9 added</h2>
+    <p>Each release is checked by a script rather than a prompt: smaller tasks so each one is right the first time, tests that have to prove something, screens held to the approved mockup, and proof you can see.</p>
     <ul class="rules">
       <li><b><i class="k" style="background:var(--backend-stroke)"></i>1.2 · Micro-tasks</b><span>One behaviour, one non-test file, 60 changed lines at most, measured with git at <code>task done</code>. Tasks connect through <code>Provides</code>/<code>Uses</code> contracts, and a plan critic must clear the list.</span></li>
       <li><b><i class="k" style="background:var(--backend-stroke)"></i>1.2 · Escalation ladder</b><span>A failed task is retried with its failure, then split or tried three ways in separate worktrees, then handed to you. Each done task is one commit on <code>factory/&lt;slug&gt;</code>; a later wave starts only after a checkpoint shows the app boots and earlier tests still pass.</span></li>
@@ -296,6 +296,9 @@ footer { margin-top: 56px; font: 12px/1.5 var(--mono); color: var(--text-dim); }
       <li><b><i class="k" style="background:var(--frontend-stroke)"></i>1.4 · Built screens match the mockup</b><span>Each built screen is scored against the approved mockup at three widths (floor 0.8), axe finds no serious issue, Lighthouse stays in budget, and a black-box user-tester has no open P0 or P1. You sign on a side-by-side page; signing freezes the screenshot baselines.</span></li>
       <li><b><i class="k" style="background:var(--database-stroke)"></i>1.5 · Proof and progress</b><span>Every AC traces to its tasks, commits, tests, results and screenshots. <code>pr_ready</code> writes the evidence pack for the pull request, the Proofline Tracker is rewritten after every change and republished live, and the scorecard compares each run with the earlier ones.</span></li>
       <li><b><i class="k" style="background:var(--database-stroke)"></i>1.5 · Change requests and lints</b><span>After you reopen a proposal, only the done tasks whose ACs or edge cases changed are rebuilt, and kept work must stay green. A lesson broken twice can become a lint that every later task must pass.</span></li>
+      <li><b><i class="k" style="background:var(--security-stroke)"></i>1.8 · Fewer prompts, faster builds</b><span>The guard asks you only for your own decisions; a policy check answers the agent with a reason. A finished task runs only its own tests, and tests that need a running app run once per wave, at the checkpoint.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>1.9 · Proof early</b><span>Path first: the first route and the first screen exist in the early waves, and later tasks fill in one behaviour each. Each API or browser test is mapped to a task that can pass it, and page locators are counted in the approved mockup.</span></li>
+      <li><b><i class="k" style="background:var(--backend-stroke)"></i>1.9.1 · Setup work in one task</b><span>A <code>config</code>, <code>setup</code>, <code>scaffold</code> or <code>docs</code> task may list up to four non-test files. The scorecard shows the first-try rate by task size.</span></li>
     </ul>
   </section>
 
@@ -393,7 +396,7 @@ footer { margin-top: 56px; font: 12px/1.5 var(--mono); color: var(--text-dim); }
   </section>
 
   <section aria-labelledby="h-features">
-    <h2 id="h-features"><span class="n">11</span>Key features</h2>
+    <h2 id="h-features"><span class="n">12</span>Key features</h2>
     <p>What the software factory does, in one place.</p>
     <ul class="rules">
       <li><b><i class="k" style="background:var(--backend-stroke)"></i>Black-box user-tester</b><span>Uses the running app in a browser like a real person, checks each acceptance criterion and takes screenshots. It is never allowed to read the code. Its P0 or P1 findings stop the review.</span></li>
